@@ -1,0 +1,400 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "GET /requests expects 200 JournalListResponse with one page of summaries. Only 400/403/500 are documented API errors. Raw HTTP JSON is not subject-validated; reads use the existing envelope and never imply a mutation.",
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "httpStatus": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "success",
+        "error",
+        "unknown"
+      ]
+    },
+    "data": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "adapterError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "httpStatus",
+    "outcome",
+    "data"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "success"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "httpStatus": {
+            "const": 200
+          },
+          "data": {
+            "$ref": "#/$defs/JournalListResponse"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 400
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "INVALID_REQUEST"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 403
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/RequestOriginDeniedResponse"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 500
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "INTERNAL_ERROR"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "JournalListResponse": {
+      "type": "object",
+      "properties": {
+        "requests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JournalSummary"
+          },
+          "maxItems": 100
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "requests",
+        "hasMore",
+        "total",
+        "limit",
+        "offset",
+        "scenarios"
+      ],
+      "additionalProperties": false,
+      "description": "Total — selected count после filters, до pagination; hasMore=offset+page.size<total. Scenarios — sorted distinct имена всего атрибутированного журнала, независимо от filters/page, не список workspace. Offset за концом даёт пустую страницу."
+    },
+    "JournalSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "LoggedRequest timestamp, Instant.toString в UTC."
+        },
+        "scenario": {
+          "type": "string",
+          "description": "Историческая beforeMatch атрибуция активного Zeta scenario, не native StubMapping.scenarioName. Опущен при noScenario=true."
+        },
+        "noScenario": {
+          "type": "boolean"
+        },
+        "method": {
+          "type": "string",
+          "description": "Native HTTP method; DTO не вводит отдельного non-null invariant upstream."
+        },
+        "url": {
+          "type": "string",
+          "description": "URL запроса после sanitization, обычно относительный path/query. Чувствительные query values, userinfo и fragment заменяются на %5BREDACTED%5D; при ошибке разбора возможен весь [REDACTED]. Это не гарантированно исходный URL и не точная инструкция для replay."
+        },
+        "status": {
+          "type": "integer",
+          "description": "LoggedResponse status; ключ опущен при отсутствии LoggedResponse. Может отличаться от diagnostic response.status detail."
+        },
+        "matched": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "timestamp",
+        "noScenario",
+        "matched"
+      ],
+      "additionalProperties": false,
+      "description": "Null-поля обычного DTO опускаются. Method/url приходят из native Request; для них не придумывается required лишь из Java String.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "noScenario": {
+                "const": true
+              }
+            },
+            "required": [
+              "noScenario"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "scenario"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "scenario"
+            ]
+          }
+        }
+      ]
+    },
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "UUID с полной группировкой 8-4-4-4-12, hex case-insensitive; shorthand значения не принимаются."
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorDetail"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false,
+      "description": "Стандартная прикладная ошибка без state и partial flags."
+    },
+    "ErrorDetail": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "description": "Точное сообщение проверки либо динамическая причина; не фиксированный enum native/OS diagnostics."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "ACCESS_DENIED",
+        "ACTIVATION_FAILED",
+        "ALREADY_EXISTS",
+        "CLEANUP_FAILED",
+        "FILE_TOO_LARGE",
+        "FORBIDDEN_PATH",
+        "INTERNAL_ERROR",
+        "INVALID_MAPPING",
+        "INVALID_PATH",
+        "INVALID_REQUEST",
+        "IO_ERROR",
+        "MAPPING_APPLY_FAILED",
+        "MAPPING_DELETE_APPLY_FAILED",
+        "MAPPING_ID_CHANGE",
+        "MAPPING_ID_CONFLICT",
+        "MAPPING_RENAME_APPLY_FAILED",
+        "NOT_DIRECTORY",
+        "NOT_FILE",
+        "NOT_FOUND",
+        "REQUEST_ORIGIN_DENIED",
+        "SCENARIO_CREATE_FAILED",
+        "SCENARIO_DELETE_STOP_FAILED",
+        "SCENARIO_LIMIT_EXCEEDED",
+        "SCENARIO_RENAME_STOP_FAILED",
+        "UNSUPPORTED_TEXT"
+      ],
+      "description": "Объединение прикладных кодов; конкретный response дополнительно ограничивает допустимые коды. Native WireMock/Jetty ошибки вне этого envelope."
+    },
+    "RequestOriginDeniedResponse": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "REQUEST_ORIGIN_DENIED"
+                },
+                "message": {
+                  "type": "string",
+                  "const": "Request origin is not permitted"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "Отказ централизованной защиты до DTO/контроллера. Только error; никаких state/partial flags и отражения входных заголовков."
+    }
+  }
+}

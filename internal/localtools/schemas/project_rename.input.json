@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "projectId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "newName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  },
+  "required": [
+    "projectId",
+    "newName"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,8 @@
+/dist
+prompt.txt
+/.idea
+/plugins/zeta-assistant/bin/
+diff.txt
+
+/tests/artifacts/*.jar
+/tests/runtime/

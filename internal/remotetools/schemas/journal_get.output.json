@@ -1,0 +1,536 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "GET /requests/{id} expects 200 JournalDetailResponse. Unlike journal list, 404 is documented. Raw JSON, server redactions and native definitions pass through without subject validation; reads use the existing envelope without mutation evidence.",
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "httpStatus": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "success",
+        "error",
+        "unknown"
+      ]
+    },
+    "data": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "adapterError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "httpStatus",
+    "outcome",
+    "data"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "success"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "httpStatus": {
+            "const": 200
+          },
+          "data": {
+            "$ref": "#/$defs/JournalDetailResponse"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 400
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "INVALID_REQUEST"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 404
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "NOT_FOUND"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 403
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/RequestOriginDeniedResponse"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 500
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "INTERNAL_ERROR"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "JournalDetailResponse": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "LoggedRequest timestamp, Instant.toString в UTC."
+        },
+        "scenario": {
+          "type": "string",
+          "description": "Историческая beforeMatch атрибуция активного Zeta scenario, не native StubMapping.scenarioName. Опущен при noScenario=true."
+        },
+        "noScenario": {
+          "type": "boolean"
+        },
+        "method": {
+          "type": "string",
+          "description": "Native HTTP method; DTO не вводит отдельного non-null invariant upstream."
+        },
+        "url": {
+          "type": "string",
+          "description": "URL запроса после sanitization, обычно относительный path/query. Чувствительные query values, userinfo и fragment заменяются на %5BREDACTED%5D; при ошибке разбора возможен весь [REDACTED]. Это не гарантированно исходный URL и не точная инструкция для replay."
+        },
+        "status": {
+          "type": "integer",
+          "description": "LoggedResponse status; ключ опущен при отсутствии LoggedResponse. Может отличаться от diagnostic response.status detail."
+        },
+        "matched": {
+          "type": "boolean"
+        },
+        "request": {
+          "$ref": "#/$defs/JournalRequestDetails"
+        },
+        "response": {
+          "$ref": "#/$defs/JournalResponseDetails"
+        },
+        "mapping": {
+          "$ref": "#/$defs/JournalMappingDetails"
+        }
+      },
+      "required": [
+        "id",
+        "timestamp",
+        "noScenario",
+        "matched",
+        "request",
+        "response"
+      ],
+      "additionalProperties": false,
+      "description": "Summary поля плоские на верхнем уровне. Historical native definition может отличаться от нынешнего source-файла. Mapping опущен при unmatched/null StubMapping.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "noScenario": {
+                "const": true
+              }
+            },
+            "required": [
+              "noScenario"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "scenario"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "scenario"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "matched": {
+                "const": false
+              }
+            },
+            "required": [
+              "matched"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "mapping"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "UUID с полной группировкой 8-4-4-4-12, hex case-insensitive; shorthand значения не принимаются."
+    },
+    "JournalRequestDetails": {
+      "type": "object",
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "method": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "URL запроса после sanitization, обычно относительный path/query. Чувствительные query values, userinfo и fragment заменяются на %5BREDACTED%5D; при ошибке разбора возможен весь [REDACTED]. Это не гарантированно исходный URL и не точная инструкция для replay."
+        },
+        "headers": {
+          "$ref": "#/$defs/Headers",
+          "description": "Заголовки запроса после маскирования: чувствительные значения и Set-Cookie заменяются на [REDACTED], значения Cookie маскируются по cookie; URL-заголовки санитизируются. При malformed headers возможен пустой object. Имена и массивы значений сохраняются там, где возможна безопасная обработка."
+        },
+        "body": {
+          "type": "string",
+          "description": "Sanitized текст запроса, не raw/native dump. JSON, XML/SOAP и form-urlencoded маскируются по чувствительным именам; при неподдерживаемом/неоднозначном Content-Type, malformed данных/кодировке или превышении лимитов возвращается [REDACTED]. Лимит исходного и результирующего тела 1 МиБ; есть ограничения сложности JSON/XML. Пустая строка отличается от отсутствия; null body опускается. Форматирование может измениться, replay исходного запроса не гарантируется."
+        }
+      },
+      "required": [
+        "timestamp",
+        "headers"
+      ],
+      "additionalProperties": false
+    },
+    "Headers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": "Произвольные native header names → массив string values, включая multiple values. Пустой object допустим."
+    },
+    "JournalResponseDetails": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "integer"
+        },
+        "headers": {
+          "$ref": "#/$defs/Headers"
+        },
+        "body": {
+          "type": "string",
+          "description": "Для matched — native decoded response body без общей sanitization; при null bytes LoggedResponse даёт пустую строку. Для unmatched — diagnostic report после эвристической проверки: подозрительные sensitive words, отсутствие, ошибки обработки или размер свыше 1 МиБ дают [REDACTED]. Остальной report может вернуться дословно; абсолютная секретность не гарантируется."
+        },
+        "fault": {
+          "type": "string",
+          "enum": [
+            "CONNECTION_RESET_BY_PEER",
+            "EMPTY_RESPONSE",
+            "MALFORMED_RESPONSE_CHUNK",
+            "RANDOM_DATA_THEN_CLOSE"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "Объект всегда есть и может быть пустым. Nullable native значения опускаются. Для unmatched используются diagnostic status, фиксированные text/plain;charset=utf-8 headers и проверенное/замаскированное body. Matched response headers/body и mapping.definition не получают общую гарантию маскирования. Тело возвращается строкой."
+    },
+    "JournalMappingDetails": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "definition": {
+          "$ref": "#/$defs/NativeStubMapping"
+        },
+        "file": {
+          "$ref": "#/$defs/JournalMappingFile"
+        }
+      },
+      "required": [
+        "id",
+        "definition"
+      ],
+      "additionalProperties": false,
+      "description": "File опущен без ZETA_SOURCE, например при revision mismatch/чужом native mapping. Имя фактического JSON-поля — definition; поля nativeStubMapping нет."
+    },
+    "NativeStubMapping": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Открытый native StubMapping JSON WireMock 3.13.2. Полная native модель намеренно не копируется вручную. Defaults, id/uuid aliases, matchers и response definitions сериализует WireMock; это не исходный source-file text и не упрощённый Zeta mapping. Historical mapping.definition возвращается как native StubMapping и не проходит общую sanitization request data; не считать этот объект гарантированно очищенным от секретов."
+    },
+    "JournalMappingFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Исторический атрибутированный sourcePath."
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Текущий text file доступен через readScenarioFile. Не доказывает совпадение с historical definition или валидность JSON. WorkspaceException даёт false."
+        }
+      },
+      "required": [
+        "path",
+        "available"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorDetail"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false,
+      "description": "Стандартная прикладная ошибка без state и partial flags."
+    },
+    "ErrorDetail": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "description": "Точное сообщение проверки либо динамическая причина; не фиксированный enum native/OS diagnostics."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "ACCESS_DENIED",
+        "ACTIVATION_FAILED",
+        "ALREADY_EXISTS",
+        "CLEANUP_FAILED",
+        "FILE_TOO_LARGE",
+        "FORBIDDEN_PATH",
+        "INTERNAL_ERROR",
+        "INVALID_MAPPING",
+        "INVALID_PATH",
+        "INVALID_REQUEST",
+        "IO_ERROR",
+        "MAPPING_APPLY_FAILED",
+        "MAPPING_DELETE_APPLY_FAILED",
+        "MAPPING_ID_CHANGE",
+        "MAPPING_ID_CONFLICT",
+        "MAPPING_RENAME_APPLY_FAILED",
+        "NOT_DIRECTORY",
+        "NOT_FILE",
+        "NOT_FOUND",
+        "REQUEST_ORIGIN_DENIED",
+        "SCENARIO_CREATE_FAILED",
+        "SCENARIO_DELETE_STOP_FAILED",
+        "SCENARIO_LIMIT_EXCEEDED",
+        "SCENARIO_RENAME_STOP_FAILED",
+        "UNSUPPORTED_TEXT"
+      ],
+      "description": "Объединение прикладных кодов; конкретный response дополнительно ограничивает допустимые коды. Native WireMock/Jetty ошибки вне этого envelope."
+    },
+    "RequestOriginDeniedResponse": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "REQUEST_ORIGIN_DENIED"
+                },
+                "message": {
+                  "type": "string",
+                  "const": "Request origin is not permitted"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "Отказ централизованной защиты до DTO/контроллера. Только error; никаких state/partial flags и отражения входных заголовков."
+    }
+  }
+}

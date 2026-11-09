@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "DELETE /requests expects 204 with data:null, including an empty selected segment. Only 400/403/500 are documented errors, without partial flags or runtime state. Local errors and unknown use the existing envelope; raw API JSON is not subject-validated.",
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "httpStatus": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "success",
+        "error",
+        "unknown"
+      ]
+    },
+    "data": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "adapterError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "httpStatus",
+    "outcome",
+    "data"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "success"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "httpStatus": {
+            "const": 204
+          },
+          "data": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 400
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "INVALID_REQUEST"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 403
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/RequestOriginDeniedResponse"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 500
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "INTERNAL_ERROR"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorDetail"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false,
+      "description": "Стандартная прикладная ошибка без state и partial flags."
+    },
+    "ErrorDetail": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "description": "Точное сообщение проверки либо динамическая причина; не фиксированный enum native/OS diagnostics."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "ACCESS_DENIED",
+        "ACTIVATION_FAILED",
+        "ALREADY_EXISTS",
+        "CLEANUP_FAILED",
+        "FILE_TOO_LARGE",
+        "FORBIDDEN_PATH",
+        "INTERNAL_ERROR",
+        "INVALID_MAPPING",
+        "INVALID_PATH",
+        "INVALID_REQUEST",
+        "IO_ERROR",
+        "MAPPING_APPLY_FAILED",
+        "MAPPING_DELETE_APPLY_FAILED",
+        "MAPPING_ID_CHANGE",
+        "MAPPING_ID_CONFLICT",
+        "MAPPING_RENAME_APPLY_FAILED",
+        "NOT_DIRECTORY",
+        "NOT_FILE",
+        "NOT_FOUND",
+        "REQUEST_ORIGIN_DENIED",
+        "SCENARIO_CREATE_FAILED",
+        "SCENARIO_DELETE_STOP_FAILED",
+        "SCENARIO_LIMIT_EXCEEDED",
+        "SCENARIO_RENAME_STOP_FAILED",
+        "UNSUPPORTED_TEXT"
+      ],
+      "description": "Объединение прикладных кодов; конкретный response дополнительно ограничивает допустимые коды. Native WireMock/Jetty ошибки вне этого envelope."
+    },
+    "RequestOriginDeniedResponse": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "REQUEST_ORIGIN_DENIED"
+                },
+                "message": {
+                  "type": "string",
+                  "const": "Request origin is not permitted"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "Отказ централизованной защиты до DTO/контроллера. Только error; никаких state/partial flags и отражения входных заголовков."
+    }
+  }
+}

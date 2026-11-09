@@ -1,0 +1,18 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "alias": {
+      "description": "Existing host alias",
+      "type": "string"
+    },
+    "newAlias": {
+      "description": "New non-empty host alias",
+      "type": "string"
+    }
+  },
+  "required": [
+    "alias",
+    "newAlias"
+  ],
+  "type": "object"
+}

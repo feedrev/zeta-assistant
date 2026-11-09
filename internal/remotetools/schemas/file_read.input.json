@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "area": {
+      "type": "string",
+      "enum": [
+        "scenarios",
+        "responses"
+      ]
+    },
+    "path": {
+      "$ref": "#/$defs/WorkspacePath"
+    },
+    "host": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Registered alias; omit to use the current host"
+    }
+  },
+  "required": [
+    "area",
+    "path"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "WorkspacePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\\\\u0000-\u001f\u007f-\u009f]+$",
+      "description": "Относительный slash-separated путь выбранной URL-области. Нет абсолютных путей, начального drive-prefix, backslash, ISO controls или компонента из двух точек; обычное имя из трёх точек допустимо. Чтение/PUT нормализуют одиночную точку и повторные slash. Существование, тип объекта, права, symlinks и реальные FS limits проверяются сервером. Пустое значение недопустимо.",
+      "allOf": [
+        {
+          "not": {
+            "pattern": "^/"
+          }
+        },
+        {
+          "not": {
+            "pattern": "^[A-Za-z]:"
+          }
+        },
+        {
+          "not": {
+            "pattern": "^[^\r\n\u2028\u2029]*(^|/)\\.\\.(/|$)"
+          }
+        }
+      ],
+      "$comment": "Equivalent to OpenAPI WorkspacePath: negative lookaheads become not/pattern constraints. Unicode ranges use JSON character escapes so Go regexp and ECMA-262 see the same characters. No ObjectPath constraints or path normalization. The prefix before a parent component preserves ECMA-262 dot semantics (no CR/LF/U+2028/U+2029), including the original pattern's Unicode line-separator edge case; Zeta performs final path checks."
+    }
+  }
+}

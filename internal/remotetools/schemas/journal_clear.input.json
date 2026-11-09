@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "scenario": {
+      "$ref": "#/$defs/JournalScenarioFilter"
+    },
+    "noScenario": {
+      "type": "boolean",
+      "enum": [
+        true
+      ],
+      "description": "Historical records without scenario attribution, independent of the currently active scenario"
+    },
+    "host": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Registered alias; omit to use the current host"
+    }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "required": [
+        "scenario"
+      ]
+    },
+    {
+      "required": [
+        "noScenario"
+      ]
+    }
+  ],
+  "$defs": {
+    "JournalScenarioFilter": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^[^/\\\\\u0000]+(?:/[^/\\\\\u0000]+)*$",
+      "description": "Исторический canonical relative scenario path: один раз, непустой, без backslash/NUL, пустых, точечных и parent-сегментов. Существование в workspace не проверяется. Backend считает лимит 4096 в UTF-16 code units (Java String.length); maxLength здесь считает Unicode code points, поэтому для supplementary characters сервер может отвергнуть строку раньше. Это отдельная политика, не WorkspacePath; прочие ISO controls и drive-prefix данным валидатором не запрещены.",
+      "allOf": [
+        {
+          "not": {
+            "pattern": "^\\.{1,2}(?:/|$)"
+          }
+        },
+        {
+          "not": {
+            "pattern": "^[^\\r\\n\u2028\u2029]*/\\.{1,2}(?:/|$)"
+          }
+        }
+      ],
+      "$comment": "Equivalent to OpenAPI JournalScenarioFilter. Negative lookaheads use not/pattern and Unicode escapes use JSON characters for Go regexp. ECMA-262 dot excludes CR/LF/U+2028/U+2029; the second lookahead keeps that literal edge case. This is not WorkspacePath and does not normalize or check filesystem existence."
+    }
+  }
+}

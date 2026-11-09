@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "zeta-assistant": {
+      "type": "stdio",
+      "command": "${ZCODE_PLUGIN_ROOT}/bin/zeta-mcp.exe",
+      "args": [],
+      "env": {
+        "ZCODE_PLUGIN_DATA": "${CLAUDE_PLUGIN_DATA}"
+      }
+    }
+  }
+}

@@ -1,0 +1,935 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "PATCH rename expects 200. The envelope has no area, so success and errors describe the anyOf union of both exact OpenAPI contracts, including overlapping ordinary forms. Unknown/local errors preserve the existing envelope; raw API JSON is not subject-validated.",
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "httpStatus": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "success",
+        "error",
+        "unknown"
+      ]
+    },
+    "data": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "adapterError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "httpStatus",
+    "outcome",
+    "data"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "success"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RenameObjectResponse"
+              },
+              {
+                "$ref": "#/$defs/RenameObjectResponse"
+              }
+            ]
+          },
+          "httpStatus": {
+            "const": 200
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 400
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/ErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "INVALID_REQUEST",
+                                  "INVALID_PATH",
+                                  "NOT_DIRECTORY",
+                                  "NOT_FILE"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/RenameScenarioErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "INVALID_PATH",
+                                  "NOT_DIRECTORY",
+                                  "NOT_FILE"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/ErrorResponse"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "INVALID_REQUEST",
+                              "INVALID_PATH",
+                              "NOT_DIRECTORY",
+                              "NOT_FILE"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 403
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RequestOriginDeniedResponse"
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/ErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "FORBIDDEN_PATH",
+                                  "ACCESS_DENIED"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/RenameScenarioErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "FORBIDDEN_PATH",
+                                  "ACCESS_DENIED"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RequestOriginDeniedResponse"
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/ErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "FORBIDDEN_PATH",
+                                  "ACCESS_DENIED"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 404
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/ErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "NOT_FOUND"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/RenameScenarioErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "NOT_FOUND"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/ErrorResponse"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "NOT_FOUND"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 409
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/ErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "ALREADY_EXISTS"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/RenameScenarioErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "ALREADY_EXISTS",
+                                  "MAPPING_ID_CONFLICT"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/ErrorResponse"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "ALREADY_EXISTS"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 413
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "FILE_TOO_LARGE"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 415
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ErrorResponse"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "UNSUPPORTED_TEXT"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 422
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/ErrorResponse"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "INVALID_MAPPING"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/RenameScenarioErrorResponse"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "INVALID_MAPPING"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          },
+          "httpStatus": {
+            "const": 500
+          }
+        },
+        "required": [
+          "outcome",
+          "httpStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/ErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "IO_ERROR",
+                                  "INTERNAL_ERROR"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/RenameScenarioErrorResponse"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "SCENARIO_RENAME_STOP_FAILED",
+                                  "MAPPING_RENAME_APPLY_FAILED",
+                                  "IO_ERROR"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/ErrorResponse"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "IO_ERROR",
+                              "INTERNAL_ERROR"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "RenameObjectResponse": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Новый относительный path; response-file implementation использует Path.toString, в Linux Compose разделитель slash."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorDetail"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false,
+      "description": "Стандартная прикладная ошибка без state и partial flags."
+    },
+    "RenameScenarioErrorResponse": {
+      "type": "object",
+      "properties": {
+        "renamed": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string",
+          "description": "Source path до move, target path после move."
+        },
+        "error": {
+          "$ref": "#/$defs/ErrorDetail"
+        },
+        "state": {
+          "$ref": "#/$defs/RuntimeState"
+        }
+      },
+      "required": [
+        "renamed",
+        "path",
+        "error",
+        "state"
+      ],
+      "additionalProperties": false,
+      "description": "Расширенная ошибка: partial-поля находятся на верхнем уровне, не под result/fileResult. State содержит явный activeScenario:null при отсутствии активного scenario. Flags не обещают транзакционный rollback; после failure/timeout проверить состояние и filesystem."
+    },
+    "RequestOriginDeniedResponse": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "REQUEST_ORIGIN_DENIED"
+                },
+                "message": {
+                  "type": "string",
+                  "const": "Request origin is not permitted"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "Отказ централизованной защиты до DTO/контроллера. Только error; никаких state/partial flags и отражения входных заголовков."
+    },
+    "ErrorDetail": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "description": "Точное сообщение проверки либо динамическая причина; не фиксированный enum native/OS diagnostics."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "RuntimeState": {
+      "type": "object",
+      "properties": {
+        "activeScenario": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Ключ присутствует всегда, включая явный null. Ненулевое значение — canonical path активного Zeta scenario."
+        },
+        "installedMappings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InstalledMapping"
+          }
+        },
+        "cleanupRequired": {
+          "type": "boolean",
+          "description": "true: полная очистка runtime ещё требуется либо не подтверждена. Пустой installedMappings при true не доказывает отсутствие native mappings: индекс очищается до native reset. После проверки состояния можно повторить stop."
+        }
+      },
+      "required": [
+        "activeScenario",
+        "installedMappings",
+        "cleanupRequired"
+      ],
+      "additionalProperties": false,
+      "description": "Внутреннее состояние Zeta; не полный native inventory. На старте activeScenario=null, installedMappings=[], cleanupRequired=true. Поля scenarios здесь нет."
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "ACCESS_DENIED",
+        "ACTIVATION_FAILED",
+        "ALREADY_EXISTS",
+        "CLEANUP_FAILED",
+        "FILE_TOO_LARGE",
+        "FORBIDDEN_PATH",
+        "INTERNAL_ERROR",
+        "INVALID_MAPPING",
+        "INVALID_PATH",
+        "INVALID_REQUEST",
+        "IO_ERROR",
+        "MAPPING_APPLY_FAILED",
+        "MAPPING_DELETE_APPLY_FAILED",
+        "MAPPING_ID_CHANGE",
+        "MAPPING_ID_CONFLICT",
+        "MAPPING_RENAME_APPLY_FAILED",
+        "NOT_DIRECTORY",
+        "NOT_FILE",
+        "NOT_FOUND",
+        "REQUEST_ORIGIN_DENIED",
+        "SCENARIO_CREATE_FAILED",
+        "SCENARIO_DELETE_STOP_FAILED",
+        "SCENARIO_LIMIT_EXCEEDED",
+        "SCENARIO_RENAME_STOP_FAILED",
+        "UNSUPPORTED_TEXT"
+      ],
+      "description": "Объединение прикладных кодов; конкретный response дополнительно ограничивает допустимые коды. Native WireMock/Jetty ошибки вне этого envelope."
+    },
+    "InstalledMapping": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "sourcePath": {
+          "type": "string",
+          "description": "Относительный source path mapping-файла. Индекс отражает mappings, отслеживаемые Zeta, а не все native mappings."
+        }
+      },
+      "required": [
+        "id",
+        "sourcePath"
+      ],
+      "additionalProperties": false
+    },
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "UUID с полной группировкой 8-4-4-4-12, hex case-insensitive; shorthand значения не принимаются."
+    }
+  }
+}

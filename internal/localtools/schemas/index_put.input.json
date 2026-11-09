@@ -1,0 +1,83 @@
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]",
+      "description": "Registered alias; omit to use currentHost"
+    },
+    "area": {
+      "type": "string",
+      "enum": [
+        "scenarios",
+        "responses"
+      ]
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^/]+(/[^/]+)*$",
+      "allOf": [
+        {
+          "not": {
+            "pattern": "\u0000"
+          }
+        },
+        {
+          "not": {
+            "pattern": "(^|/)\\.{1,2}(/|$)"
+          }
+        }
+      ]
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "scenario",
+        "mapping",
+        "file",
+        "directory"
+      ]
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "[^\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+    }
+  },
+  "required": [
+    "area",
+    "path",
+    "kind"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "area": {
+            "const": "responses"
+          }
+        },
+        "required": [
+          "area"
+        ]
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "file",
+              "directory"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "zeta-assistant-local",
+  "plugins": [
+    {
+      "name": "zeta-assistant",
+      "source": "./plugins/zeta-assistant",
+      "version": "0.1.0"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "alias": {
+      "description": "Non-empty host alias",
+      "type": "string"
+    },
+    "baseUrl": {
+      "description": "Full HTTP(S) Zeta API base URL",
+      "type": "string"
+    }
+  },
+  "required": [
+    "alias",
+    "baseUrl"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,48 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "hosts": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "projectId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          },
+          "projectName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id",
+          "alias",
+          "baseUrl",
+          "current",
+          "projectId",
+          "projectName"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "hosts"
+  ],
+  "type": "object"
+}

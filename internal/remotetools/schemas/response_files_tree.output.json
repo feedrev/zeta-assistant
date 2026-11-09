@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "ResponseFileTreeResponse and its dependencies are copied from openapi.yaml; component refs are rebased to local $defs.",
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "httpStatus": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "success",
+        "error",
+        "unknown"
+      ]
+    },
+    "data": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "adapterError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "httpStatus",
+    "outcome",
+    "data"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "success"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/ResponseFileTreeResponse"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ResponseFileTreeResponse": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResponseFileTreeEntry"
+          }
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "ResponseFileTreeEntry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FileNode"
+        },
+        {
+          "$ref": "#/$defs/ResponseDirectoryNode"
+        }
+      ],
+      "description": "Дерево файлов ответов: все directory имеют isScenario=false, включая вложенные."
+    },
+    "FileNode": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Реальное имя FS entry; не применять автоматически ограничения входного ObjectName."
+        },
+        "type": {
+          "type": "string",
+          "const": "file"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Children и isScenario отсутствуют, не null."
+    },
+    "ResponseDirectoryNode": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "directory"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResponseFileTreeEntry"
+          }
+        },
+        "isScenario": {
+          "type": "boolean",
+          "const": false,
+          "description": "В области файлов ответов всегда false."
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "children",
+        "isScenario"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

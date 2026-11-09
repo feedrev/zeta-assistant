@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "ScenarioListState and its dependencies are copied from openapi.yaml; component refs are rebased to local $defs.",
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "httpStatus": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "success",
+        "error",
+        "unknown"
+      ]
+    },
+    "data": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "adapterError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "httpStatus",
+    "outcome",
+    "data"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "success"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/ScenarioListState"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ScenarioListState": {
+      "type": "object",
+      "properties": {
+        "activeScenario": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Ключ присутствует всегда, включая явный null. Ненулевое значение — canonical path активного Zeta scenario."
+        },
+        "installedMappings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InstalledMapping"
+          }
+        },
+        "cleanupRequired": {
+          "type": "boolean",
+          "description": "true: полная очистка runtime ещё требуется либо не подтверждена. Пустой installedMappings при true не доказывает отсутствие native mappings: индекс очищается до native reset. После проверки состояния можно повторить stop."
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Относительный путь существующего filesystem scenario."
+          }
+        }
+      },
+      "required": [
+        "activeScenario",
+        "installedMappings",
+        "cleanupRequired",
+        "scenarios"
+      ],
+      "additionalProperties": false,
+      "description": "GET scenarios: RuntimeState плюс обязательный список доступных filesystem scenarios. Scenarios не является nullable."
+    },
+    "InstalledMapping": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "sourcePath": {
+          "type": "string",
+          "description": "Относительный source path mapping-файла. Индекс отражает mappings, отслеживаемые Zeta, а не все native mappings."
+        }
+      },
+      "required": [
+        "id",
+        "sourcePath"
+      ],
+      "additionalProperties": false
+    },
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "UUID с полной группировкой 8-4-4-4-12, hex case-insensitive; shorthand значения не принимаются."
+    }
+  }
+}

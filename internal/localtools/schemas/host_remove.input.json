@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "alias": {
+      "type": "string",
+      "minLength": 1
+    },
+    "purgeLocal": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "alias"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,20 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "currentHost": {
+      "description": "Registered host alias, null to clear, omitted to keep unchanged",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "username": {
+      "description": "One directory name, null to clear, omitted to keep unchanged",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "type": "object"
+}
