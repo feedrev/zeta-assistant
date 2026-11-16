@@ -171,7 +171,7 @@ func TestScenarioOutputJSONSchemaRejectsInvalidSuccess(t *testing.T) {
 }
 
 func TestRegisteredScenarioSchemasAndActualResults(t *testing.T) {
-	ctx, session, db := scenarioSession(t)
+	ctx, session, store := scenarioSession(t)
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestRegisteredScenarioSchemasAndActualResults(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
@@ -235,13 +235,13 @@ func TestRegisteredScenarioSchemasAndActualResults(t *testing.T) {
 func TestScenarioJSONPassesSDKWithoutOutputValidation(t *testing.T) {
 	// Выходная схема описывает OpenAPI, но HTTP-клиент и нетипизированный
 	// обработчик SDK не проверяют поля ответа по этой схеме.
-	ctx, session, db := scenarioSession(t)
+	ctx, session, store := scenarioSession(t)
 	body := `{"scenarios":[],"future":9007199254740993,"activeScenario":null,"nested":{"items":[null,false,{},[]]}}`
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	result := call(t, ctx, session, "scenarios_list", map[string]any{"host": "qa"})

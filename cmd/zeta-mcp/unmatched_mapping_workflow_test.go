@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -236,49 +234,7 @@ func runUnmatchedRequestToMapping(t *testing.T, mode unmatchedWriteMode) {
 	project := callLocal("project_create", map[string]any{"name": "Unmatched workflow"})["project"].(map[string]any)
 	callLocal("host_add", map[string]any{"alias": "qa", "projectId": project["id"], "baseUrl": fixture.URL + apiPrefix})
 	settings := callLocal("settings_update", map[string]any{"currentHost": "qa"})
-	card := callLocal("index_put", map[string]any{"area": "scenarios", "path": existingPath,
-		"kind": "file", "summary": "Контрольная карточка до работы с журналом."})["entry"]
-	note := callLocal("knowledge_put", map[string]any{"area": "scenarios", "path": existingPath,
-		"title": "Контрольная заметка", "body": "Сохранена до создания нового mapping.",
-		"sources": []string{"host=qa; area=scenarios; path=" + existingPath}})["entry"]
 
-	db, err := sql.Open("sqlite", filepath.Join(dataDir, "state.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	db.SetMaxOpenConns(1)
-	var cardCount, noteCount int
-	if err := db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM resource_index), (SELECT count(*) FROM knowledge)").
-		Scan(&cardCount, &noteCount); err != nil || cardCount != 1 || noteCount != 1 {
-		t.Fatalf("initial local records: %d/%d, %v", cardCount, noteCount, err)
-	}
-	// Снимок включает все поля и исходный JSON sources, в том числе идентификаторы и даты.
-	snapshotLocal := func() [2]string {
-		t.Helper()
-		var result [2]string
-		queries := []string{
-			`SELECT json_group_array(json_object('host_id',host_id,'area',area,'path',path,'kind',kind,
-                'summary',summary,'updated_at',updated_at,'last_seen_at',last_seen_at))
-                FROM (SELECT * FROM resource_index ORDER BY host_id,area COLLATE BINARY,path COLLATE BINARY)`,
-			`SELECT json_group_array(json_object('id',id,'project_id',project_id,'area',area,'path',path,
-                'title',title,'body',body,'sources',sources,'updated_at',updated_at))
-                FROM (SELECT * FROM knowledge ORDER BY id)`,
-		}
-		for i, query := range queries {
-			if err := db.QueryRowContext(ctx, query).Scan(&result[i]); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return result
-	}
-	localBefore := snapshotLocal()
-	checkLocal := func(stage string) {
-		t.Helper()
-		if after := snapshotLocal(); after != localBefore {
-			t.Fatalf("%s changed local records/dates: %v -> %v", stage, localBefore, after)
-		}
-	}
 	wantTrace := []string{
 		"GET " + apiPrefix + "/requests?" + url.Values{"unmatched": {"true"}, "noScenario": {"true"}, "limit": {"1"}, "offset": {"0"}}.Encode(),
 		"GET " + apiPrefix + "/requests/" + eventID,
@@ -315,7 +271,6 @@ func runUnmatchedRequestToMapping(t *testing.T, mode unmatchedWriteMode) {
 		t.Fatalf("unexpected unmatched summary: %v", summary)
 	}
 	checkRemote("after journal_list", initialRemote.files, wantTrace[:1], initialRuntime)
-	checkLocal("journal_list")
 
 	detail := callHTTP("journal_get", map[string]any{"id": journalID}, http.StatusOK)
 	var expectedDetail map[string]any
@@ -338,7 +293,6 @@ func runUnmatchedRequestToMapping(t *testing.T, mode unmatchedWriteMode) {
 		t.Fatalf("prepared mapping does not describe the fixture request: %+v / %v", definition, request)
 	}
 	checkRemote("after journal_get", initialRemote.files, wantTrace[:2], initialRuntime)
-	checkLocal("journal_get")
 
 	created := callHTTP("object_create", map[string]any{"area": "scenarios", "path": targetPath, "type": "file"}, http.StatusCreated)
 	if !reflect.DeepEqual(created, map[string]any{"path": targetPath, "type": "file"}) {
@@ -347,7 +301,6 @@ func runUnmatchedRequestToMapping(t *testing.T, mode unmatchedWriteMode) {
 	afterCreate := maps.Clone(initialRemote.files)
 	afterCreate[targetPath] = ""
 	checkRemote("after create", afterCreate, wantTrace[:3], initialRuntime)
-	checkLocal("object_create")
 
 	writeArgs := map[string]any{"path": targetPath, "content": mappingJSON}
 	finalRuntime := initialRuntime
@@ -388,7 +341,6 @@ func runUnmatchedRequestToMapping(t *testing.T, mode unmatchedWriteMode) {
 	afterWrite := maps.Clone(afterCreate)
 	afterWrite[targetPath] = mappingJSON
 	checkRemote("after write", afterWrite, wantTrace[:4], finalRuntime)
-	checkLocal("scenario_file_write")
 
 	if mode == unmatchedWriteSuccess {
 		read := callHTTP("file_read", map[string]any{"area": "scenarios", "path": targetPath}, http.StatusOK)
@@ -396,23 +348,11 @@ func runUnmatchedRequestToMapping(t *testing.T, mode unmatchedWriteMode) {
 			t.Fatalf("verification content: %v", read)
 		}
 		checkRemote("after explicit read", afterWrite, wantTrace, finalRuntime)
-		checkLocal("file_read")
 	}
 
-	index := callLocal("index_find", nil)
-	knowledge := callLocal("knowledge_find", nil)
-	if !reflect.DeepEqual(index["entries"], []any{card}) || !reflect.DeepEqual(knowledge["entries"], []any{note}) ||
-		index["hasMore"] != false || knowledge["hasMore"] != false {
-		t.Fatalf("control records changed through MCP: index=%v knowledge=%v", index, knowledge)
-	}
-	missing := callLocal("index_find", map[string]any{"area": "scenarios", "pathPrefix": targetPath})
-	if len(missing["entries"].([]any)) != 0 || missing["hasMore"] != false {
-		t.Fatalf("new file automatically indexed: %v", missing)
-	}
 	if after := callLocal("settings_get", nil); !reflect.DeepEqual(after, settings) {
 		t.Fatalf("workflow changed settings: %v -> %v", settings, after)
 	}
 	closeSession()
-	checkLocal("after process exit")
 	checkRemote("after process exit", afterWrite, wantTrace, finalRuntime)
 }

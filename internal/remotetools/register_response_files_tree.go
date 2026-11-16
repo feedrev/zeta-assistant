@@ -2,14 +2,14 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 
 	"zeta-assistant/internal/api"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func RegisterResponseFilesTree(server *mcp.Server, db *sql.DB, client *api.Client) {
+func RegisterResponseFilesTree(server *mcp.Server, store *config.Store, client *api.Client) {
 	inputSchema, resolved := mustResolveInputSchema("response_files_tree.input.json")
 	tool := &mcp.Tool{
 		Name:         "response_files_tree",
@@ -20,7 +20,7 @@ func RegisterResponseFilesTree(server *mcp.Server, db *sql.DB, client *api.Clien
 	}
 
 	handler := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		_, host, inputError := resolveToolInput(ctx, db, req.Params.Arguments, resolved)
+		_, host, inputError := resolveToolInput(ctx, store, req.Params.Arguments, resolved)
 		if inputError != nil {
 			return apiResult(apiEnvelope{Outcome: "error", AdapterError: inputError})
 		}

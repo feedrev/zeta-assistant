@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 )
 
 // Некорректный JSON не может пройти внутри корректного JSON-RPC-запроса,
@@ -17,7 +17,7 @@ func TestResolveToolInputRejectsMalformedArgumentsBeforeHost(t *testing.T) {
 			for _, raw := range []string{"{", `{"host":`, "[]", "null", `"text"`, "true", "1"} {
 				// БД со значением nil позволяет проверить, что неверный ввод не достигает выбора хоста.
 				fields, host, inputError := resolveToolInput(context.Background(), nil, json.RawMessage(raw), schema)
-				if fields != nil || host != (localdb.HostContext{}) || inputError == nil ||
+				if fields != nil || host != (config.HostContext{}) || inputError == nil ||
 					inputError.Code != "INVALID_ARGUMENT" || inputError.Message == "" {
 					t.Fatalf("%q: fields=%v host=%+v error=%v", raw, fields, host, inputError)
 				}
@@ -29,15 +29,14 @@ func TestResolveToolInputRejectsMalformedArgumentsBeforeHost(t *testing.T) {
 func TestResolveToolInputKeepsOptionalArguments(t *testing.T) {
 	t.Setenv("ZCODE_PLUGIN_DATA", t.TempDir())
 	ctx := context.Background()
-	db, err := localdb.Open(ctx)
+	store, err := config.Open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", "http://localhost:8080/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", "http://localhost:8080/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("qa")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("qa")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{
@@ -47,7 +46,7 @@ func TestResolveToolInputKeepsOptionalArguments(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, schema := mustResolveInputSchema(name)
 			for _, raw := range []json.RawMessage{nil, {}, json.RawMessage("{}"), json.RawMessage(`{"host":"qa"}`)} {
-				fields, host, inputError := resolveToolInput(ctx, db, raw, schema)
+				fields, host, inputError := resolveToolInput(ctx, store, raw, schema)
 				if fields == nil || inputError != nil || host.Alias != "qa" {
 					t.Fatalf("%q: fields=%v host=%+v error=%v", raw, fields, host, inputError)
 				}
@@ -58,7 +57,7 @@ func TestResolveToolInputKeepsOptionalArguments(t *testing.T) {
 				`{"host":"missing","extra":true}`,
 			} {
 				fields, host, inputError := resolveToolInput(ctx, nil, json.RawMessage(raw), schema)
-				if fields != nil || host != (localdb.HostContext{}) || inputError == nil ||
+				if fields != nil || host != (config.HostContext{}) || inputError == nil ||
 					inputError.Code != "INVALID_ARGUMENT" || inputError.Message == "" {
 					t.Fatalf("invalid input reached host resolution: %q: fields=%v host=%+v error=%v", raw, fields, host, inputError)
 				}
@@ -77,7 +76,7 @@ func TestResolveToolInputOmittedArgumentsStillRequireFields(t *testing.T) {
 			_, schema := mustResolveInputSchema(name)
 			for _, raw := range []json.RawMessage{nil, {}, json.RawMessage("{}")} {
 				fields, host, inputError := resolveToolInput(context.Background(), nil, raw, schema)
-				if fields != nil || host != (localdb.HostContext{}) || inputError == nil ||
+				if fields != nil || host != (config.HostContext{}) || inputError == nil ||
 					inputError.Code != "INVALID_ARGUMENT" || inputError.Message == "" {
 					t.Fatalf("missing required arguments reached host resolution: %q: fields=%v host=%+v error=%v", raw, fields, host, inputError)
 				}

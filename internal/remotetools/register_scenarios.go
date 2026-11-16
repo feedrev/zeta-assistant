@@ -2,14 +2,14 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 
 	"zeta-assistant/internal/api"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func RegisterScenarios(server *mcp.Server, db *sql.DB, client *api.Client) {
+func RegisterScenarios(server *mcp.Server, store *config.Store, client *api.Client) {
 	// Нетипизированный обработчик SDK сохраняет обёртку и при ошибках валидации.
 	inputSchema, resolved := mustResolveInputSchema("scenarios_list.input.json")
 	tool := &mcp.Tool{
@@ -21,7 +21,7 @@ func RegisterScenarios(server *mcp.Server, db *sql.DB, client *api.Client) {
 	}
 
 	handler := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		_, host, inputError := resolveToolInput(ctx, db, req.Params.Arguments, resolved)
+		_, host, inputError := resolveToolInput(ctx, store, req.Params.Arguments, resolved)
 		if inputError != nil {
 			return apiResult(apiEnvelope{Outcome: "error", AdapterError: inputError})
 		}

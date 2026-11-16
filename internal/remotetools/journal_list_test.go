@@ -2,7 +2,6 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,12 +10,13 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"zeta-assistant/internal/api"
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -28,11 +28,11 @@ const (
 	journalListEmpty           = `{"requests":[],"hasMore":false,"total":3,"limit":100,"offset":1000000,"scenarios":["deleted","other"]}`
 )
 
-func journalListSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func journalListSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	client := api.NewClient()
 	t.Cleanup(client.Close)
-	return toolSession(t, func(server *mcp.Server, db *sql.DB) { RegisterJournalList(server, db, client) })
+	return toolSession(t, func(server *mcp.Server, store *config.Store) { RegisterJournalList(server, store, client) })
 }
 
 func TestJournalListPublishedSchemas(t *testing.T) {
@@ -149,11 +149,11 @@ func TestJournalListOutputSchema(t *testing.T) {
 }
 
 func TestJournalListLocalErrorsBeforeHTTP(t *testing.T) {
-	ctx, session, db := journalListSession(t)
+	ctx, session, store := journalListSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
@@ -183,9 +183,7 @@ func TestJournalListLocalErrorsBeforeHTTP(t *testing.T) {
 	if e.AdapterError == nil || e.AdapterError.Code != "HOST_NOT_FOUND" || e.Host != nil || e.HTTPStatus != nil {
 		t.Fatalf("unknown host: %+v", e)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	e = scenarioEnvelope(t, call(t, ctx, session, "journal_list", map[string]any{"host": "qa"}))
 	if e.AdapterError == nil || e.AdapterError.Code != "LOCAL_STORAGE_ERROR" || calls.Load() != 0 {
 		t.Fatalf("storage failure dispatched: %+v", e)
@@ -193,7 +191,7 @@ func TestJournalListLocalErrorsBeforeHTTP(t *testing.T) {
 }
 
 func TestJournalListBothHostsAndOnePage(t *testing.T) {
-	ctx, session, db := journalListSession(t)
+	ctx, session, store := journalListSession(t)
 	var prefix, body string
 	var expected url.Values
 	var calls atomic.Int64
@@ -213,11 +211,11 @@ func TestJournalListBothHostsAndOnePage(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	for alias, p := range map[string]string{"admin": "/__admin/zeta/api", "public": "/__zeta/api"} {
-		if _, err := addFixtureHost(ctx, db, alias, endpoint.URL+p); err != nil {
+		if _, err := addFixtureHost(ctx, store, alias, endpoint.URL+p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"", "public"} {
@@ -265,18 +263,22 @@ func TestJournalListBothHostsAndOnePage(t *testing.T) {
 			}
 		}
 	}
-	settings, err := localdb.GetSettings(ctx, db)
+	settings, err := store.GetSettings(ctx)
 	if err != nil || settings.CurrentHost == nil || settings.CurrentHost.Alias != "admin" {
 		t.Fatalf("explicit host changed current: %+v %v", settings, err)
 	}
 }
 
 func TestJournalListErrorsAndRawJSON(t *testing.T) {
-	ctx, session, db := journalListSession(t)
+	ctx, session, store := journalListSession(t)
+	var responseMu sync.Mutex
 	var status int
 	var body, action string
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		responseMu.Lock()
+		status, body, action := status, body, action
+		responseMu.Unlock()
 		calls.Add(1)
 		if r.Method != "GET" || r.URL.Path != "/__zeta/api/requests" {
 			t.Errorf("hidden operation: %s %s", r.Method, r.URL)
@@ -302,7 +304,7 @@ func TestJournalListErrorsAndRawJSON(t *testing.T) {
 		}
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	schema := resolveToolSchema(t, mustLoadSchema("journal_list.output.json"))
@@ -322,7 +324,9 @@ func TestJournalListErrorsAndRawJSON(t *testing.T) {
 		{0, "", "disconnect", "HTTP_TRANSPORT_ERROR"},
 		{200, "x", "overflow", "RESPONSE_TOO_LARGE"},
 	} {
+		responseMu.Lock()
 		status, body, action = tt.status, tt.body, tt.action
+		responseMu.Unlock()
 		before := calls.Load()
 		result := call(t, ctx, session, "journal_list", map[string]any{"host": "qa"})
 		e := scenarioEnvelope(t, result)

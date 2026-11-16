@@ -2,7 +2,6 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,24 +12,24 @@ import (
 	"testing"
 
 	"zeta-assistant/internal/api"
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 	"zeta-assistant/internal/localtools"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func fileReadSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func fileReadSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	client := api.NewClient()
 	t.Cleanup(client.Close)
-	return toolSession(t, func(server *mcp.Server, db *sql.DB) {
+	return toolSession(t, func(server *mcp.Server, store *config.Store) {
 		localtools.RegisterPing(server)
-		localtools.RegisterHosts(server, db)
-		localtools.RegisterSettings(server, db)
-		RegisterScenarios(server, db, client)
-		RegisterScenarioFilesTree(server, db, client)
-		RegisterResponseFilesTree(server, db, client)
-		RegisterFileRead(server, db, client)
+		localtools.RegisterHosts(server, store)
+		localtools.RegisterSettings(server, store)
+		RegisterScenarios(server, store, client)
+		RegisterScenarioFilesTree(server, store, client)
+		RegisterResponseFilesTree(server, store, client)
+		RegisterFileRead(server, store, client)
 	})
 }
 
@@ -161,14 +160,14 @@ func TestFileReadOutputSchema(t *testing.T) {
 }
 
 func TestFileReadMCPLocalErrors(t *testing.T) {
-	ctx, session, db := fileReadSession(t)
+	ctx, session, store := fileReadSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		fmt.Fprint(w, `{"content":""}`)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, arguments := range []json.RawMessage{
@@ -202,9 +201,7 @@ func TestFileReadMCPLocalErrors(t *testing.T) {
 			t.Fatalf("host failure: %+v", envelope)
 		}
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	envelope := scenarioEnvelope(t, call(t, ctx, session, "file_read", map[string]any{"area": "responses", "path": "file", "host": "qa"}))
 	if envelope.AdapterError == nil || envelope.AdapterError.Code != "LOCAL_STORAGE_ERROR" || calls.Load() != 0 {
 		t.Fatalf("local failures dispatched HTTP: %+v, calls=%d", envelope, calls.Load())
@@ -212,7 +209,7 @@ func TestFileReadMCPLocalErrors(t *testing.T) {
 }
 
 func TestFileReadMCPBothAreasAndHosts(t *testing.T) {
-	ctx, session, db := fileReadSession(t)
+	ctx, session, store := fileReadSession(t)
 	var calls atomic.Int64
 	path := "директория//./a%2F +&#%.json"
 	contents := []string{"", "\ufefffirst\r\nsecond\n\t", `{"request":{"method":"GET"},"response":{"body":"ok"}}`}
@@ -227,11 +224,11 @@ func TestFileReadMCPBothAreasAndHosts(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	for alias, prefix := range map[string]string{"admin": "/__admin/zeta/api", "public": "/__zeta/api"} {
-		if _, err := addFixtureHost(ctx, db, alias, endpoint.URL+prefix); err != nil {
+		if _, err := addFixtureHost(ctx, store, alias, endpoint.URL+prefix); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
 		t.Fatal(err)
 	}
 	output := resolveToolSchema(t, mustLoadSchema("file_read.output.json"))
@@ -263,14 +260,14 @@ func TestFileReadMCPBothAreasAndHosts(t *testing.T) {
 			}
 		}
 	}
-	settings, err := localdb.GetSettings(ctx, db)
+	settings, err := store.GetSettings(ctx)
 	if err != nil || settings.CurrentHost == nil || settings.CurrentHost.Alias != "admin" {
 		t.Fatalf("explicit host changed settings: %+v, %v", settings, err)
 	}
 }
 
 func TestFileReadMCPResponsesAndSchemaSeparation(t *testing.T) {
-	ctx, session, db := fileReadSession(t)
+	ctx, session, store := fileReadSession(t)
 	var status int
 	var body string
 	var calls atomic.Int64
@@ -280,7 +277,7 @@ func TestFileReadMCPResponsesAndSchemaSeparation(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	output := resolveToolSchema(t, mustLoadSchema("file_read.output.json"))
@@ -333,7 +330,7 @@ func TestFileReadMCPResponsesAndSchemaSeparation(t *testing.T) {
 }
 
 func TestFileReadMCPBodyLimit(t *testing.T) {
-	ctx, session, db := fileReadSession(t)
+	ctx, session, store := fileReadSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -341,7 +338,7 @@ func TestFileReadMCPBodyLimit(t *testing.T) {
 		fmt.Fprint(w, "x")
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, area := range []string{"scenarios", "responses"} {
@@ -357,7 +354,7 @@ func TestFileReadMCPBodyLimit(t *testing.T) {
 }
 
 func TestFileReadPreservesOpenAPIUnicodePathEdgeCase(t *testing.T) {
-	ctx, session, db := fileReadSession(t)
+	ctx, session, store := fileReadSession(t)
 	var calls atomic.Int64
 	path := "a\u2028/../file"
 	body := `{"error":{"code":"INVALID_PATH","message":"Server rejected the path"}}`
@@ -370,7 +367,7 @@ func TestFileReadPreservesOpenAPIUnicodePathEdgeCase(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	envelope := scenarioEnvelope(t, call(t, ctx, session, "file_read", map[string]any{"area": "scenarios", "path": path, "host": "qa"}))

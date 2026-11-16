@@ -2,27 +2,27 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func toolSession(t *testing.T, register func(*mcp.Server, *sql.DB)) (context.Context, *mcp.ClientSession, *sql.DB) {
+func toolSession(t *testing.T, register func(*mcp.Server, *config.Store)) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	t.Setenv("ZCODE_PLUGIN_DATA", t.TempDir())
-	db, err := localdb.Open(context.Background())
+	store, err := config.Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	t.Cleanup(cancel)
 	server := mcp.NewServer(&mcp.Implementation{Name: "host-test", Version: "1"}, nil)
-	register(server, db)
+	register(server, store)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	serverSession, err := server.Connect(ctx, serverTransport, nil)
 	if err != nil {
@@ -35,7 +35,7 @@ func toolSession(t *testing.T, register func(*mcp.Server, *sql.DB)) (context.Con
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	return ctx, session, db
+	return ctx, session, store
 }
 
 func call(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, arguments map[string]any) *mcp.CallToolResult {
@@ -50,10 +50,26 @@ func call(t *testing.T, ctx context.Context, session *mcp.ClientSession, name st
 	return result
 }
 
-func addFixtureHost(ctx context.Context, db *sql.DB, alias, baseURL string) (localdb.Host, error) {
-	project, err := localdb.CreateProject(ctx, db, "fixture "+alias)
+func addFixtureHost(ctx context.Context, store *config.Store, alias, baseURL string) (config.HostInfo, error) {
+	project, err := store.CreateProject(ctx, "fixture "+alias)
 	if err != nil {
-		return localdb.Host{}, err
+		return config.HostInfo{}, err
 	}
-	return localdb.AddHost(ctx, db, alias, baseURL, project.ID)
+	return store.AddHost(ctx, alias, baseURL, project.ID)
+}
+
+func readConfig(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(os.Getenv("ZCODE_PLUGIN_DATA"), "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func breakConfig(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(os.Getenv("ZCODE_PLUGIN_DATA"), "config.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

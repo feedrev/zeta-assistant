@@ -3,7 +3,6 @@ package remotetools
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,7 +14,7 @@ import (
 	"time"
 
 	"zeta-assistant/internal/api"
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 	"zeta-assistant/internal/localtools"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,16 +43,16 @@ func sameFilesJSON(t *testing.T, actual json.RawMessage, expected string) bool {
 	return reflect.DeepEqual(got, want)
 }
 
-func filesSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func filesSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	client := api.NewClient()
 	t.Cleanup(client.Close)
-	return toolSession(t, func(server *mcp.Server, db *sql.DB) {
-		localtools.RegisterHosts(server, db)
-		localtools.RegisterSettings(server, db)
-		RegisterScenarios(server, db, client)
-		RegisterScenarioFilesTree(server, db, client)
-		RegisterResponseFilesTree(server, db, client)
+	return toolSession(t, func(server *mcp.Server, store *config.Store) {
+		localtools.RegisterHosts(server, store)
+		localtools.RegisterSettings(server, store)
+		RegisterScenarios(server, store, client)
+		RegisterScenarioFilesTree(server, store, client)
+		RegisterResponseFilesTree(server, store, client)
 	})
 }
 
@@ -69,7 +68,7 @@ func treeToolName(area string) string {
 }
 
 func TestFilesTreeSchemaAndLocalErrors(t *testing.T) {
-	ctx, session, db := filesSession(t)
+	ctx, session, store := filesSession(t)
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +90,7 @@ func TestFilesTreeSchemaAndLocalErrors(t *testing.T) {
 		fmt.Fprint(w, `{"entries":[]}`)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,19 +153,17 @@ func TestFilesTreeSchemaAndLocalErrors(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatalf("local errors made %d HTTP calls", calls.Load())
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	for _, name := range []string{"scenario_files_tree", "response_files_tree"} {
 		envelope := scenarioEnvelope(t, call(t, ctx, session, name, map[string]any{"host": "qa"}))
 		if envelope.AdapterError == nil || envelope.AdapterError.Code != "LOCAL_STORAGE_ERROR" || calls.Load() != 0 {
-			t.Fatalf("database failure lost or caused HTTP: %+v", envelope)
+			t.Fatalf("storage failure lost or caused HTTP: %+v", envelope)
 		}
 	}
 }
 
 func TestFilesTreeMCPPreservesBothAreas(t *testing.T) {
-	ctx, session, db := filesSession(t)
+	ctx, session, store := filesSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -186,7 +183,7 @@ func TestFilesTreeMCPPreservesBothAreas(t *testing.T) {
 		}
 	}))
 	defer endpoint.Close()
-	project, err := localdb.CreateProject(ctx, db, "trees")
+	project, err := store.CreateProject(ctx, "trees")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +225,7 @@ func TestFilesTreeMCPPreservesBothAreas(t *testing.T) {
 			}
 		}
 	}
-	settings, err := localdb.GetSettings(ctx, db)
+	settings, err := store.GetSettings(ctx)
 	if err != nil || settings.CurrentHost == nil || settings.CurrentHost.Alias != "admin" {
 		t.Fatalf("explicit tree host changed settings: %+v, %v", settings, err)
 	}
@@ -254,13 +251,13 @@ func TestFilesTreeMCPHTTPFailures(t *testing.T) {
 			{200, "{", "INVALID_HTTP_RESPONSE"},
 		} {
 			t.Run(fmt.Sprint(area, tt.status, tt.code), func(t *testing.T) {
-				ctx, session, db := filesSession(t)
+				ctx, session, store := filesSession(t)
 				endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(tt.status)
 					fmt.Fprint(w, tt.body)
 				}))
 				defer endpoint.Close()
-				if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+				if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 					t.Fatal(err)
 				}
 				result := call(t, ctx, session, treeToolName(area), map[string]any{"host": "qa"})
@@ -280,8 +277,8 @@ func TestFilesTreeMCPHTTPFailures(t *testing.T) {
 	}
 }
 
-func TestFilesTreeHostSnapshotAndSQLiteIsFree(t *testing.T) {
-	ctx, session, db := filesSession(t)
+func TestFilesTreeHostSnapshotAndConfigLockIsFree(t *testing.T) {
+	ctx, session, store := filesSession(t)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	var released atomic.Bool
 	defer func() {
@@ -304,11 +301,11 @@ func TestFilesTreeHostSnapshotAndSQLiteIsFree(t *testing.T) {
 	}))
 	t.Cleanup(second.Close)
 	for alias, url := range map[string]string{"first": first.URL + "/__admin/zeta/api", "second": second.URL + "/__zeta/api"} {
-		if _, err := addFixtureHost(ctx, db, alias, url); err != nil {
+		if _, err := addFixtureHost(ctx, store, alias, url); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("first")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("first")}); err != nil {
 		t.Fatal(err)
 	}
 	type reply struct {
@@ -327,8 +324,8 @@ func TestFilesTreeHostSnapshotAndSQLiteIsFree(t *testing.T) {
 	}
 	updateCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if _, err := localdb.UpdateSettings(updateCtx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("second")}); err != nil {
-		t.Fatalf("SQLite was held during HTTP: %v", err)
+	if _, err := store.UpdateSettings(updateCtx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("second")}); err != nil {
+		t.Fatalf("configuration lock was held during HTTP: %v", err)
 	}
 	released.Store(true)
 	close(release)
@@ -349,13 +346,13 @@ func TestFilesTreeHostSnapshotAndSQLiteIsFree(t *testing.T) {
 func TestFilesTreeMCPBodyLimit(t *testing.T) {
 	for _, area := range []string{"scenarios", "responses"} {
 		t.Run(area, func(t *testing.T) {
-			ctx, session, db := filesSession(t)
+			ctx, session, store := filesSession(t)
 			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Length", fmt.Sprint(api.MaxBodyBytes+1))
 				fmt.Fprint(w, strings.Repeat("x", 1024))
 			}))
 			defer endpoint.Close()
-			if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+			if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 				t.Fatal(err)
 			}
 			envelope := scenarioEnvelope(t, call(t, ctx, session, treeToolName(area), map[string]any{"host": "qa"}))

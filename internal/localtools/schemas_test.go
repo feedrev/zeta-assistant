@@ -1,11 +1,11 @@
 package localtools
 
 import (
-	"database/sql"
 	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+	"zeta-assistant/internal/config"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,32 +29,21 @@ func resolvePublishedSchema(t *testing.T, value any) *jsonschema.Resolved {
 }
 
 func TestRegisteredLocalSchemasAndResults(t *testing.T) {
-	ctx, session, _ := toolSession(t, func(server *mcp.Server, db *sql.DB) {
+	ctx, session, _ := configToolSession(t, func(server *mcp.Server, store *config.Store) {
 		RegisterPing(server)
-		RegisterProjects(server, db)
-		RegisterHosts(server, db)
-		RegisterHostUpdateURL(server, db)
-		RegisterHostRemove(server, db)
-		RegisterSettings(server, db)
-		RegisterIndexFind(server, db)
-		RegisterIndexPut(server, db)
-		RegisterIndexRemove(server, db)
-		RegisterKnowledgeFind(server, db)
-		RegisterKnowledgePut(server, db)
-		RegisterKnowledgeRemove(server, db)
+		RegisterProjects(server, store)
+		RegisterHosts(server, store)
+		RegisterHostUpdateURL(server, store)
+		RegisterHostRemove(server, store)
+		RegisterSettings(server, store)
 	})
+
 	response, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
 		"ping":             "ping",
-		"knowledge_remove": "knowledge_remove",
-		"knowledge_put":    "knowledge_put",
-		"knowledge_find":   "knowledge_find",
-		"index_find":       "index_find",
-		"index_put":        "index_put",
-		"index_remove":     "index_remove",
 		"projects_list":    "projects_list",
 		"project_create":   "project_create",
 		"project_rename":   "project_rename",
@@ -107,18 +96,12 @@ func TestRegisteredLocalSchemasAndResults(t *testing.T) {
 		{"host_set_project", map[string]any{"alias": "renamed", "projectId": 1}},
 		{"host_update_url", map[string]any{"alias": "renamed", "baseUrl": "https://new.example/__zeta/api"}},
 		{"settings_update", map[string]any{"username": "user", "currentHost": "renamed"}},
-		{"index_find", map[string]any{}},
-		{"knowledge_find", map[string]any{}},
-		{"knowledge_put", map[string]any{"title": "Note", "body": "Body", "sources": []string{"source"}}},
-		{"knowledge_remove", map[string]any{"id": 1}},
-		{"index_put", map[string]any{"area": "responses", "path": "hint", "kind": "file", "summary": "test"}},
-		{"index_remove", map[string]any{"area": "responses", "path": "hint"}},
 		{"hosts_list", map[string]any{}},
 		{"settings_get", map[string]any{}},
 		{"settings_update", map[string]any{}},
 		{"settings_update", map[string]any{"username": nil}},
 		{"settings_update", map[string]any{"currentHost": nil}},
-		{"host_remove", map[string]any{"alias": "renamed", "purgeLocal": true}},
+		{"host_remove", map[string]any{"alias": "renamed"}},
 	} {
 		if err := inputs[tt.name].Validate(tt.arguments); err != nil {
 			t.Fatalf("%s input rejected by published schema: %v", tt.name, err)
@@ -136,7 +119,7 @@ func TestRegisteredLocalSchemasAndResults(t *testing.T) {
 }
 
 func TestPingTypedSDKValidation(t *testing.T) {
-	ctx, session, _ := toolSession(t, func(server *mcp.Server, _ *sql.DB) {
+	ctx, session, _ := configToolSession(t, func(server *mcp.Server, _ *config.Store) {
 		RegisterPing(server)
 	})
 	if got := string(successJSON(t, call(t, ctx, session, "ping", nil))); got != `{"status":"ok"}` {

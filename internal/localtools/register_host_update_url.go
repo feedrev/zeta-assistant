@@ -2,11 +2,10 @@ package localtools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,10 +17,10 @@ type hostUpdateURLInput struct {
 }
 
 type hostUpdateURLOutput struct {
-	Host localdb.HostContext `json:"host"`
+	Host config.HostContext `json:"host"`
 }
 
-func RegisterHostUpdateURL(server *mcp.Server, db *sql.DB) {
+func RegisterHostUpdateURL(server *mcp.Server, store *config.Store) {
 	tool := &mcp.Tool{
 		Name:         "host_update_url",
 		Description:  "Update the base URL of an existing host selected by its exact alias. Preserves registration ID, alias, project, current selection, resource index, knowledge and historical sources. No HTTP, synchronization, knowledge checks or additional confirmation. Repeating the same URL succeeds.",
@@ -39,7 +38,7 @@ func RegisterHostUpdateURL(server *mcp.Server, db *sql.DB) {
 		panic(fmt.Errorf("resolve host_update_url input schema: %w", err))
 	}
 	server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		output, err := updateHostURL(ctx, db, req.Params.Arguments, resolved)
+		output, err := updateHostURL(ctx, store, req.Params.Arguments, resolved)
 		result := &mcp.CallToolResult{}
 		if err != nil {
 			result.SetError(err)
@@ -56,7 +55,7 @@ func RegisterHostUpdateURL(server *mcp.Server, db *sql.DB) {
 	})
 }
 
-func updateHostURL(ctx context.Context, db *sql.DB, raw json.RawMessage, schema *jsonschema.Resolved) (hostUpdateURLOutput, error) {
+func updateHostURL(ctx context.Context, store *config.Store, raw json.RawMessage, schema *jsonschema.Resolved) (hostUpdateURLOutput, error) {
 	if len(raw) == 0 {
 		raw = json.RawMessage("{}")
 	}
@@ -71,7 +70,7 @@ func updateHostURL(ctx context.Context, db *sql.DB, raw json.RawMessage, schema 
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return hostUpdateURLOutput{}, fmt.Errorf("decode host_update_url arguments: %w", err)
 	}
-	host, err := localdb.UpdateHostURL(ctx, db, input.Alias, input.BaseURL)
+	host, err := store.UpdateHostURL(ctx, input.Alias, input.BaseURL)
 	if err != nil {
 		return hostUpdateURLOutput{}, err
 	}

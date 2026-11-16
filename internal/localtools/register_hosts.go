@@ -3,9 +3,8 @@ package localtools
 
 import (
 	"context"
-	"database/sql"
 
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -27,16 +26,16 @@ type setHostProjectInput struct {
 }
 
 type hostOutput struct {
-	Host localdb.Host `json:"host"`
+	Host config.HostInfo `json:"host"`
 }
 
 type hostsOutput struct {
-	Hosts []localdb.Host `json:"hosts"`
+	Hosts []config.HostInfo `json:"hosts"`
 }
 
 // RegisterHosts регистрирует локальные инструменты со встроенными схемами.
 // SDK формирует structuredContent и текстовый JSON, преобразуя ошибки в isError.
-func RegisterHosts(server *mcp.Server, db *sql.DB) {
+func RegisterHosts(server *mcp.Server, store *config.Store) {
 	addTool := &mcp.Tool{
 		Name:         "host_add",
 		InputSchema:  mustLoadSchema("host_add.input.json"),
@@ -46,7 +45,7 @@ func RegisterHosts(server *mcp.Server, db *sql.DB) {
 	}
 
 	addHandler := func(ctx context.Context, req *mcp.CallToolRequest, input addHostInput) (*mcp.CallToolResult, hostOutput, error) {
-		host, err := localdb.AddHost(ctx, db, input.Alias, input.BaseURL, input.ProjectID)
+		host, err := store.AddHost(ctx, input.Alias, input.BaseURL, input.ProjectID)
 		return nil, hostOutput{Host: host}, err
 	}
 
@@ -61,7 +60,7 @@ func RegisterHosts(server *mcp.Server, db *sql.DB) {
 	}
 
 	listHandler := func(ctx context.Context, req *mcp.CallToolRequest, input struct{}) (*mcp.CallToolResult, hostsOutput, error) {
-		hosts, err := localdb.ListHosts(ctx, db)
+		hosts, err := store.ListHosts(ctx)
 		return nil, hostsOutput{Hosts: hosts}, err
 	}
 
@@ -76,7 +75,7 @@ func RegisterHosts(server *mcp.Server, db *sql.DB) {
 	}
 
 	renameHandler := func(ctx context.Context, req *mcp.CallToolRequest, input renameHostInput) (*mcp.CallToolResult, hostOutput, error) {
-		host, err := localdb.RenameHost(ctx, db, input.Alias, input.NewAlias)
+		host, err := store.RenameHost(ctx, input.Alias, input.NewAlias)
 		return nil, hostOutput{Host: host}, err
 	}
 
@@ -89,7 +88,7 @@ func RegisterHosts(server *mcp.Server, db *sql.DB) {
 		OutputSchema: mustLoadSchema("host_set_project.output.json"),
 		Annotations:  &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false), IdempotentHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input setHostProjectInput) (*mcp.CallToolResult, hostOutput, error) {
-		host, err := localdb.SetHostProject(ctx, db, input.Alias, input.ProjectID)
+		host, err := store.SetHostProject(ctx, input.Alias, input.ProjectID)
 		return nil, hostOutput{Host: host}, err
 	})
 }

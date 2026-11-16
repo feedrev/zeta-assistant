@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func resultSettings(t *testing.T, result *mcp.CallToolResult) localdb.Settings {
+func resultSettings(t *testing.T, result *mcp.CallToolResult) config.SettingsInfo {
 	t.Helper()
-	var settings localdb.Settings
+	var settings config.SettingsInfo
 	if err := json.Unmarshal(successJSON(t, result), &settings); err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func resultSettings(t *testing.T, result *mcp.CallToolResult) localdb.Settings {
 }
 
 func TestSettingsSchemas(t *testing.T) {
-	ctx, session, _ := toolSession(t, RegisterSettings)
+	ctx, session, _ := configToolSession(t, RegisterSettings)
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -80,8 +80,8 @@ func TestSettingsSchemas(t *testing.T) {
 }
 
 func TestSettingsMCPPartialAndNull(t *testing.T) {
-	ctx, session, db := toolSession(t, RegisterSettings)
-	project, err := localdb.CreateProject(ctx, db, "settings")
+	ctx, session, store := configToolSession(t, RegisterSettings)
+	project, err := store.CreateProject(ctx, "settings")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,30 +89,30 @@ func TestSettingsMCPPartialAndNull(t *testing.T) {
 	if got := string(successJSON(t, initial)); got != `{"currentHost":null,"username":null}` {
 		t.Fatalf("initial settings must include explicit nulls: %s", got)
 	}
-	first, err := localdb.AddHost(ctx, db, "qa", "https://qa.example.test/__zeta/api", project.ID)
+	first, err := store.AddHost(ctx, "qa", "https://qa.example.test/__zeta/api", project.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := localdb.AddHost(ctx, db, "other", "https://other.example.test/__zeta/api", project.ID)
+	second, err := store.AddHost(ctx, "other", "https://other.example.test/__zeta/api", project.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstContext := &localdb.HostContext{ID: first.ID, Alias: first.Alias, BaseURL: first.BaseURL, ProjectID: first.ProjectID, ProjectName: first.ProjectName}
-	secondContext := &localdb.HostContext{ID: second.ID, Alias: second.Alias, BaseURL: second.BaseURL, ProjectID: second.ProjectID, ProjectName: second.ProjectName}
+	firstContext := &config.HostContext{ID: first.ID, Alias: first.Alias, BaseURL: first.BaseURL, ProjectID: first.ProjectID, ProjectName: first.ProjectName}
+	secondContext := &config.HostContext{ID: second.ID, Alias: second.Alias, BaseURL: second.BaseURL, ProjectID: second.ProjectID, ProjectName: second.ProjectName}
 	for _, tt := range []struct {
 		name      string
 		arguments map[string]any
-		want      localdb.Settings
+		want      config.SettingsInfo
 	}{
-		{"both fields", map[string]any{"username": "fed", "currentHost": "qa"}, localdb.Settings{Username: new("fed"), CurrentHost: firstContext}},
-		{"username only", map[string]any{"username": "другое имя"}, localdb.Settings{Username: new("другое имя"), CurrentHost: firstContext}},
-		{"host only", map[string]any{"currentHost": "other"}, localdb.Settings{Username: new("другое имя"), CurrentHost: secondContext}},
-		{"empty object", map[string]any{}, localdb.Settings{Username: new("другое имя"), CurrentHost: secondContext}},
-		{"omitted arguments", nil, localdb.Settings{Username: new("другое имя"), CurrentHost: secondContext}},
-		{"clear username", map[string]any{"username": nil}, localdb.Settings{CurrentHost: secondContext}},
-		{"restore username", map[string]any{"username": "user.name"}, localdb.Settings{Username: new("user.name"), CurrentHost: secondContext}},
-		{"clear host", map[string]any{"currentHost": nil}, localdb.Settings{Username: new("user.name")}},
-		{"clear both", map[string]any{"username": nil, "currentHost": nil}, localdb.Settings{}},
+		{"both fields", map[string]any{"username": "fed", "currentHost": "qa"}, config.SettingsInfo{Username: new("fed"), CurrentHost: firstContext}},
+		{"username only", map[string]any{"username": "другое имя"}, config.SettingsInfo{Username: new("другое имя"), CurrentHost: firstContext}},
+		{"host only", map[string]any{"currentHost": "other"}, config.SettingsInfo{Username: new("другое имя"), CurrentHost: secondContext}},
+		{"empty object", map[string]any{}, config.SettingsInfo{Username: new("другое имя"), CurrentHost: secondContext}},
+		{"omitted arguments", nil, config.SettingsInfo{Username: new("другое имя"), CurrentHost: secondContext}},
+		{"clear username", map[string]any{"username": nil}, config.SettingsInfo{CurrentHost: secondContext}},
+		{"restore username", map[string]any{"username": "user.name"}, config.SettingsInfo{Username: new("user.name"), CurrentHost: secondContext}},
+		{"clear host", map[string]any{"currentHost": nil}, config.SettingsInfo{Username: new("user.name")}},
+		{"clear both", map[string]any{"username": nil, "currentHost": nil}, config.SettingsInfo{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := resultSettings(t, call(t, ctx, session, "settings_update", tt.arguments))
@@ -127,7 +127,7 @@ func TestSettingsMCPPartialAndNull(t *testing.T) {
 	}
 
 	resultSettings(t, call(t, ctx, session, "settings_update", map[string]any{"currentHost": "qa"}))
-	if _, err := localdb.RenameHost(ctx, db, "qa", "renamed"); err != nil {
+	if _, err := store.RenameHost(ctx, "qa", "renamed"); err != nil {
 		t.Fatal(err)
 	}
 	selected := resultSettings(t, call(t, ctx, session, "settings_get", nil)).CurrentHost
@@ -137,12 +137,12 @@ func TestSettingsMCPPartialAndNull(t *testing.T) {
 }
 
 func TestSettingsMCPRejectsInvalidUpdates(t *testing.T) {
-	ctx, session, db := toolSession(t, RegisterSettings)
-	project, err := localdb.CreateProject(ctx, db, "settings")
+	ctx, session, store := configToolSession(t, RegisterSettings)
+	project, err := store.CreateProject(ctx, "settings")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := localdb.AddHost(ctx, db, "qa", "https://qa.example.test/__zeta/api", project.ID); err != nil {
+	if _, err := store.AddHost(ctx, "qa", "https://qa.example.test/__zeta/api", project.ID); err != nil {
 		t.Fatal(err)
 	}
 	before := resultSettings(t, call(t, ctx, session, "settings_update", map[string]any{
@@ -185,11 +185,9 @@ func TestSettingsMCPRejectsInvalidUpdates(t *testing.T) {
 	}
 }
 
-func TestSettingsMCPDatabaseErrors(t *testing.T) {
-	ctx, session, db := toolSession(t, RegisterSettings)
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+func TestSettingsMCPStorageErrors(t *testing.T) {
+	ctx, session, _ := configToolSession(t, RegisterSettings)
+	breakConfig(t)
 	for _, tt := range []struct {
 		name      string
 		arguments map[string]any
@@ -201,7 +199,7 @@ func TestSettingsMCPDatabaseErrors(t *testing.T) {
 	} {
 		result := call(t, ctx, session, tt.name, tt.arguments)
 		if !result.IsError || result.StructuredContent != nil {
-			t.Fatalf("database error was masked: %+v", result)
+			t.Fatalf("storage error was masked: %+v", result)
 		}
 	}
 }

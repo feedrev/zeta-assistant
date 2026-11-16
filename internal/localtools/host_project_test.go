@@ -1,7 +1,6 @@
 package localtools
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,14 +9,16 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"zeta-assistant/internal/config"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestHostSetProjectMCP(t *testing.T) {
-	ctx, session, db := toolSession(t, func(server *mcp.Server, db *sql.DB) {
-		RegisterProjects(server, db)
-		RegisterHosts(server, db)
-		RegisterSettings(server, db)
+	ctx, session, _ := configToolSession(t, func(server *mcp.Server, store *config.Store) {
+		RegisterProjects(server, store)
+		RegisterHosts(server, store)
+		RegisterSettings(server, store)
 	})
 	var requests atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); w.WriteHeader(500) }))
@@ -85,9 +86,7 @@ func TestHostSetProjectMCP(t *testing.T) {
 	if requests.Load() != 0 {
 		t.Fatalf("local assignment called HTTP %d times", requests.Load())
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	result := call(t, ctx, session, "host_set_project", map[string]any{"alias": "qa", "projectId": 1})
 	if !result.IsError || result.StructuredContent != nil {
 		t.Fatalf("storage failure hidden: %+v", result)

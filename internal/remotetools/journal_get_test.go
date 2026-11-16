@@ -2,7 +2,6 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,12 +9,13 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"zeta-assistant/internal/api"
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -28,11 +28,11 @@ const (
 
 const journalMatchedDetail = `{"id":"22222222-2222-4222-8222-222222222222","timestamp":"2026-10-25T10:00:00Z","scenario":"deleted","noScenario":false,"method":"POST","url":"/demo?token=%5BREDACTED%5D","status":200,"matched":true,"request":{"timestamp":"2026-10-25T10:00:00Z","method":"POST","url":"/demo?token=%5BREDACTED%5D","headers":{"Authorization":["[REDACTED]"],"X-Multi":["one","two"]},"body":"{\"token\":\"[REDACTED]\",\"visible\":\"кириллица\"}\r\n"},"response":{"status":200,"headers":{"X-Multi":["one","two"]},"body":"BOM:\ufeff\r\n%5BREDACTED%5D","fault":"EMPTY_RESPONSE"},"mapping":{"id":"11111111-1111-4111-8111-111111111111","definition":{"id":"11111111-1111-4111-8111-111111111111","uuid":"11111111-1111-4111-8111-111111111111","persistent":false,"priority":7,"request":{"method":"POST","url":"/original"},"response":{"base64Body":"eHl6","bodyFileName":"shared/old.txt"},"future":{"number":9007199254740993,"values":[null,false,{},[]]}},"file":{"path":"deleted/mappings/old.json","available":false}}}`
 
-func journalGetSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func journalGetSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	client := api.NewClient()
 	t.Cleanup(client.Close)
-	return toolSession(t, func(server *mcp.Server, db *sql.DB) { RegisterJournalGet(server, db, client) })
+	return toolSession(t, func(server *mcp.Server, store *config.Store) { RegisterJournalGet(server, store, client) })
 }
 
 func TestJournalGetPublishedSchemas(t *testing.T) {
@@ -135,11 +135,11 @@ func TestJournalGetOutputSchema(t *testing.T) {
 }
 
 func TestJournalGetLocalErrorsBeforeHTTP(t *testing.T) {
-	ctx, session, db := journalGetSession(t)
+	ctx, session, store := journalGetSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
@@ -177,17 +177,15 @@ func TestJournalGetLocalErrorsBeforeHTTP(t *testing.T) {
 			t.Fatalf("host error: %+v", e)
 		}
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	e := scenarioEnvelope(t, call(t, ctx, session, "journal_get", map[string]any{"id": journalEventID, "host": "qa"}))
 	if e.AdapterError == nil || e.AdapterError.Code != "LOCAL_STORAGE_ERROR" || calls.Load() != 0 {
 		t.Fatalf("storage failure dispatched: %+v", e)
 	}
 }
 
-func TestJournalGetBothHostsAndFullJSONWithReadOnlySQLite(t *testing.T) {
-	ctx, session, db := journalGetSession(t)
+func TestJournalGetBothHostsAndFullJSONWithoutConfigWrites(t *testing.T) {
+	ctx, session, store := journalGetSession(t)
 	var prefix, id, body string
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,17 +200,19 @@ func TestJournalGetBothHostsAndFullJSONWithReadOnlySQLite(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	for alias, p := range map[string]string{"admin": "/__admin/zeta/api", "public": "/__zeta/api"} {
-		if _, err := addFixtureHost(ctx, db, alias, endpoint.URL+p); err != nil {
+		if _, err := addFixtureHost(ctx, store, alias, endpoint.URL+p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
 		t.Fatal(err)
 	}
-	// Эта тестовая БД допускает выбор хоста, но запрещает запись журнала.
-	if _, err := db.ExecContext(ctx, "PRAGMA query_only=ON"); err != nil {
-		t.Fatal(err)
-	}
+	before := readConfig(t)
+	t.Cleanup(func() {
+		if string(readConfig(t)) != string(before) {
+			t.Error("HTTP reads changed configuration")
+		}
+	})
 	for _, host := range []string{"", "public"} {
 		prefix = "/__admin/zeta/api"
 		alias := "admin"
@@ -246,18 +246,22 @@ func TestJournalGetBothHostsAndFullJSONWithReadOnlySQLite(t *testing.T) {
 			}
 		}
 	}
-	settings, err := localdb.GetSettings(ctx, db)
+	settings, err := store.GetSettings(ctx)
 	if err != nil || settings.CurrentHost == nil || settings.CurrentHost.Alias != "admin" {
 		t.Fatalf("explicit host changed selection: %+v %v", settings, err)
 	}
 }
 
 func TestJournalGetErrorsAndRawJSON(t *testing.T) {
-	ctx, session, db := journalGetSession(t)
+	ctx, session, store := journalGetSession(t)
+	var responseMu sync.Mutex
 	var status int
 	var body, action string
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		responseMu.Lock()
+		status, body, action := status, body, action
+		responseMu.Unlock()
 		calls.Add(1)
 		if r.Method != "GET" || r.URL.Path != "/__zeta/api/requests/"+journalEventID {
 			t.Errorf("hidden operation: %s %s", r.Method, r.URL)
@@ -283,7 +287,7 @@ func TestJournalGetErrorsAndRawJSON(t *testing.T) {
 		}
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	schema := resolveToolSchema(t, mustLoadSchema("journal_get.output.json"))
@@ -304,7 +308,9 @@ func TestJournalGetErrorsAndRawJSON(t *testing.T) {
 		{0, "", "disconnect", "HTTP_TRANSPORT_ERROR"},
 		{200, "x", "overflow", "RESPONSE_TOO_LARGE"},
 	} {
+		responseMu.Lock()
 		status, body, action = tt.status, tt.body, tt.action
+		responseMu.Unlock()
 		before := calls.Load()
 		result := call(t, ctx, session, "journal_get", map[string]any{"id": journalEventID, "host": "qa"})
 		e := scenarioEnvelope(t, result)
@@ -323,9 +329,11 @@ func TestJournalGetErrorsAndRawJSON(t *testing.T) {
 			}
 		}
 	}
+	responseMu.Lock()
 	action = ""
 	status = 200
 	body = `{"future":9007199254740993,"mapping":{"definition":{"custom":true}}}`
+	responseMu.Unlock()
 	result := call(t, ctx, session, "journal_get", map[string]any{"id": journalEventID, "host": "qa"})
 	e := scenarioEnvelope(t, result)
 	if e.Outcome != "success" || !sameFilesJSON(t, e.Data, body) || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "9007199254740993") {
@@ -334,8 +342,10 @@ func TestJournalGetErrorsAndRawJSON(t *testing.T) {
 	if err := schema.Validate(result.StructuredContent); err == nil {
 		t.Fatal("strict detail schema relaxed")
 	}
+	responseMu.Lock()
 	status = 500
 	body = `{"error":{"code":"INTERNAL_ERROR","message":"failed"},"precise":9007199254740993}`
+	responseMu.Unlock()
 	result = call(t, ctx, session, "journal_get", map[string]any{"id": journalEventID, "host": "qa"})
 	e = scenarioEnvelope(t, result)
 	if e.Outcome != "error" || !sameFilesJSON(t, e.Data, body) || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "9007199254740993") {

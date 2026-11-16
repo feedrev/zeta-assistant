@@ -2,14 +2,13 @@ package localtools
 
 import (
 	"context"
-	"database/sql"
 
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func RegisterSettings(server *mcp.Server, db *sql.DB) {
+func RegisterSettings(server *mcp.Server, store *config.Store) {
 	getTool := &mcp.Tool{
 		Name:         "settings_get",
 		InputSchema:  mustLoadSchema("settings_get.input.json"),
@@ -18,8 +17,8 @@ func RegisterSettings(server *mcp.Server, db *sql.DB) {
 		Annotations:  &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}
 
-	getHandler := func(ctx context.Context, req *mcp.CallToolRequest, input struct{}) (*mcp.CallToolResult, localdb.Settings, error) {
-		settings, err := localdb.GetSettings(ctx, db)
+	getHandler := func(ctx context.Context, req *mcp.CallToolRequest, input struct{}) (*mcp.CallToolResult, config.SettingsInfo, error) {
+		settings, err := store.GetSettings(ctx)
 		return nil, settings, err
 	}
 
@@ -33,11 +32,11 @@ func RegisterSettings(server *mcp.Server, db *sql.DB) {
 		Annotations:  &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 	}
 
-	updateHandler := func(ctx context.Context, req *mcp.CallToolRequest, input map[string]*string) (*mcp.CallToolResult, localdb.Settings, error) {
+	updateHandler := func(ctx context.Context, req *mcp.CallToolRequest, input map[string]*string) (*mcp.CallToolResult, config.SettingsInfo, error) {
 		// Наличие ключа map отличает отсутствие поля от null, чего не позволяет обычное поле *string.
 		username, usernameSet := input["username"]
 		host, hostSet := input["currentHost"]
-		settings, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{
+		settings, err := store.UpdateSettings(ctx, config.SettingsUpdate{
 			UsernameSet: usernameSet, Username: username,
 			CurrentHostSet: hostSet, CurrentHost: host,
 		})

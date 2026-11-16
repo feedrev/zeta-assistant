@@ -2,53 +2,24 @@ package localtools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func hostSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func hostSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
-	ctx, session, db := toolSession(t, RegisterHosts)
-	if _, err := localdb.CreateProject(ctx, db, "test"); err != nil {
+	ctx, session, store := configToolSession(t, RegisterHosts)
+	if _, err := store.CreateProject(ctx, "test"); err != nil {
 		t.Fatal(err)
 	}
-	return ctx, session, db
-}
-
-func toolSession(t *testing.T, register func(*mcp.Server, *sql.DB)) (context.Context, *mcp.ClientSession, *sql.DB) {
-	t.Helper()
-	t.Setenv("ZCODE_PLUGIN_DATA", t.TempDir())
-	db, err := localdb.Open(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	t.Cleanup(cancel)
-	server := mcp.NewServer(&mcp.Implementation{Name: "host-test", Version: "1"}, nil)
-	register(server, db)
-	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	serverSession, err := server.Connect(ctx, serverTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { serverSession.Close() })
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
-	session, err := client.Connect(ctx, clientTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { session.Close() })
-	return ctx, session, db
+	return ctx, session, store
 }
 
 func call(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, arguments map[string]any) *mcp.CallToolResult {
@@ -90,7 +61,7 @@ func successJSON(t *testing.T, result *mcp.CallToolResult) []byte {
 	return structured
 }
 
-func resultHost(t *testing.T, result *mcp.CallToolResult) localdb.Host {
+func resultHost(t *testing.T, result *mcp.CallToolResult) config.HostInfo {
 	t.Helper()
 	var output hostOutput
 	if err := json.Unmarshal(successJSON(t, result), &output); err != nil {
@@ -99,7 +70,7 @@ func resultHost(t *testing.T, result *mcp.CallToolResult) localdb.Host {
 	return output.Host
 }
 
-func resultHosts(t *testing.T, result *mcp.CallToolResult) []localdb.Host {
+func resultHosts(t *testing.T, result *mcp.CallToolResult) []config.HostInfo {
 	t.Helper()
 	var output hostsOutput
 	if err := json.Unmarshal(successJSON(t, result), &output); err != nil {
@@ -166,7 +137,7 @@ func TestHostSchemas(t *testing.T) {
 }
 
 func TestHostMCPFlow(t *testing.T) {
-	ctx, session, db := hostSession(t)
+	ctx, session, store := hostSession(t)
 	hosts := resultHosts(t, call(t, ctx, session, "hosts_list", nil))
 	if hosts == nil || len(hosts) != 0 {
 		t.Fatalf("empty list = %+v; want []", hosts)
@@ -177,7 +148,7 @@ func TestHostMCPFlow(t *testing.T) {
 	if first.ID <= 0 || first.Alias != "qa" || first.Current || first.BaseURL != "http://example.test/__admin/zeta/api" {
 		t.Fatalf("added host = %+v", first)
 	}
-	if _, err := db.Exec("UPDATE settings SET current_host_id = ? WHERE id = 1", first.ID); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: &first.Alias}); err != nil {
 		t.Fatal(err)
 	}
 	second := resultHost(t, call(t, ctx, session, "host_add", map[string]any{
@@ -191,7 +162,7 @@ func TestHostMCPFlow(t *testing.T) {
 		t.Fatalf("selection/ID changed: %+v, %+v", renamed, second)
 	}
 	hosts = resultHosts(t, call(t, ctx, session, "hosts_list", map[string]any{}))
-	if !reflect.DeepEqual(hosts, []localdb.Host{first, second}) {
+	if !reflect.DeepEqual(hosts, []config.HostInfo{first, second}) {
 		t.Fatalf("unexpected list: %+v", hosts)
 	}
 }
@@ -229,16 +200,14 @@ func TestHostMCPRejectsInvalidCalls(t *testing.T) {
 		}
 	}
 	hosts := resultHosts(t, call(t, ctx, session, "hosts_list", nil))
-	if !reflect.DeepEqual(hosts, []localdb.Host{original}) {
+	if !reflect.DeepEqual(hosts, []config.HostInfo{original}) {
 		t.Fatalf("invalid calls changed hosts: %+v", hosts)
 	}
 }
 
-func TestHostMCPDatabaseFailure(t *testing.T) {
-	ctx, session, db := hostSession(t)
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+func TestHostMCPStorageFailure(t *testing.T) {
+	ctx, session, _ := hostSession(t)
+	breakConfig(t)
 	for name, arguments := range map[string]map[string]any{
 		"host_add":    {"alias": "qa", "projectId": 1, "baseUrl": "http://example.test/__admin/zeta/api"},
 		"hosts_list":  {},
@@ -246,7 +215,7 @@ func TestHostMCPDatabaseFailure(t *testing.T) {
 	} {
 		result := call(t, ctx, session, name, arguments)
 		if !result.IsError || result.StructuredContent != nil {
-			t.Fatalf("%s masked a database error: %+v", name, result)
+			t.Fatalf("%s masked a storage error: %+v", name, result)
 		}
 	}
 }

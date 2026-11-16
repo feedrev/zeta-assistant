@@ -2,7 +2,6 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,34 +10,35 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"zeta-assistant/internal/api"
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 	"zeta-assistant/internal/localtools"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func objectDeleteSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func objectDeleteSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	client := api.NewClient()
 	t.Cleanup(client.Close)
-	return toolSession(t, func(server *mcp.Server, db *sql.DB) {
+	return toolSession(t, func(server *mcp.Server, store *config.Store) {
 		localtools.RegisterPing(server)
-		localtools.RegisterHosts(server, db)
-		localtools.RegisterSettings(server, db)
-		RegisterScenarios(server, db, client)
-		RegisterScenarioFilesTree(server, db, client)
-		RegisterResponseFilesTree(server, db, client)
-		RegisterFileRead(server, db, client)
-		RegisterResponseFileWrite(server, db, client)
-		RegisterScenarioFileWrite(server, db, client)
-		RegisterObjectCreate(server, db, client)
-		RegisterObjectRename(server, db, client)
-		RegisterObjectDelete(server, db, client)
+		localtools.RegisterHosts(server, store)
+		localtools.RegisterSettings(server, store)
+		RegisterScenarios(server, store, client)
+		RegisterScenarioFilesTree(server, store, client)
+		RegisterResponseFilesTree(server, store, client)
+		RegisterFileRead(server, store, client)
+		RegisterResponseFileWrite(server, store, client)
+		RegisterScenarioFileWrite(server, store, client)
+		RegisterObjectCreate(server, store, client)
+		RegisterObjectRename(server, store, client)
+		RegisterObjectDelete(server, store, client)
 	})
 }
 
@@ -164,11 +164,11 @@ func TestObjectDeleteOutputSchema(t *testing.T) {
 }
 
 func TestObjectDeleteLocalErrorsBeforeHTTP(t *testing.T) {
-	ctx, session, db := objectDeleteSession(t)
+	ctx, session, store := objectDeleteSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
@@ -201,9 +201,7 @@ func TestObjectDeleteLocalErrorsBeforeHTTP(t *testing.T) {
 			t.Fatalf("host failure: %+v", e)
 		}
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	e := scenarioEnvelope(t, call(t, ctx, session, "object_delete", map[string]any{"area": "responses", "path": "file", "host": "qa"}))
 	if e.AdapterError == nil || e.AdapterError.Code != "LOCAL_STORAGE_ERROR" || calls.Load() != 0 {
 		t.Fatalf("local failure dispatched: %+v", e)
@@ -211,7 +209,7 @@ func TestObjectDeleteLocalErrorsBeforeHTTP(t *testing.T) {
 }
 
 func TestObjectDeleteBothAreasAndHosts(t *testing.T) {
-	ctx, session, db := objectDeleteSession(t)
+	ctx, session, store := objectDeleteSession(t)
 	var calls atomic.Int64
 	var area, prefix, path string
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -242,11 +240,11 @@ func TestObjectDeleteBothAreasAndHosts(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	for alias, p := range map[string]string{"admin": "/__admin/zeta/api", "plugin": "/__zeta/api"} {
-		if _, err := addFixtureHost(ctx, db, alias, endpoint.URL+p); err != nil {
+		if _, err := addFixtureHost(ctx, store, alias, endpoint.URL+p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range []string{"scenarios", "responses"} {
@@ -276,14 +274,14 @@ func TestObjectDeleteBothAreasAndHosts(t *testing.T) {
 			}
 		}
 	}
-	settings, err := localdb.GetSettings(ctx, db)
+	settings, err := store.GetSettings(ctx)
 	if err != nil || settings.CurrentHost == nil || settings.CurrentHost.Alias != "admin" {
 		t.Fatalf("explicit host changed current: %+v %v", settings, err)
 	}
 }
 
 func TestObjectDeleteOrdinaryAndPartialErrors(t *testing.T) {
-	ctx, session, db := objectDeleteSession(t)
+	ctx, session, store := objectDeleteSession(t)
 	var status int
 	var body string
 	var calls atomic.Int64
@@ -297,7 +295,7 @@ func TestObjectDeleteOrdinaryAndPartialErrors(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	schema := resolveToolSchema(t, mustLoadSchema("object_delete.output.json"))
@@ -371,11 +369,15 @@ func TestObjectDeleteOrdinaryAndPartialErrors(t *testing.T) {
 }
 
 func TestObjectDeleteMCPUncertainResponses(t *testing.T) {
-	ctx, session, db := objectDeleteSession(t)
+	ctx, session, store := objectDeleteSession(t)
+	var responseMu sync.Mutex
 	var status int
 	var body, action string
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		responseMu.Lock()
+		status, body, action := status, body, action
+		responseMu.Unlock()
 		calls.Add(1)
 		if r.Method != "DELETE" {
 			t.Errorf("hidden operation: %s", r.Method)
@@ -399,7 +401,7 @@ func TestObjectDeleteMCPUncertainResponses(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, area := range []string{"scenarios", "responses"} {
@@ -419,7 +421,9 @@ func TestObjectDeleteMCPUncertainResponses(t *testing.T) {
 			{0, "", "disconnect", "HTTP_TRANSPORT_ERROR"},
 			{500, "x", "overflow", "RESPONSE_TOO_LARGE"},
 		} {
+			responseMu.Lock()
 			status, body, action = tt.status, tt.body, tt.action
+			responseMu.Unlock()
 			before := calls.Load()
 			result := call(t, ctx, session, "object_delete", map[string]any{"area": area, "path": "file", "host": "qa"})
 			e := scenarioEnvelope(t, result)
@@ -437,7 +441,7 @@ func TestObjectDeleteMCPUncertainResponses(t *testing.T) {
 }
 
 func TestResponseDeleteDoesNotRepairMappings(t *testing.T) {
-	ctx, session, db := objectDeleteSession(t)
+	ctx, session, store := objectDeleteSession(t)
 	mapping := `{"response":{"bodyFileName":"responses/source.txt"}}`
 	original := mapping
 	files := map[string]bool{"responses/source.txt": true, "responses/sub/file.txt": true}
@@ -460,7 +464,7 @@ func TestResponseDeleteDoesNotRepairMappings(t *testing.T) {
 		w.WriteHeader(204)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	result := call(t, ctx, session, "object_delete", map[string]any{"area": "responses", "path": "responses", "host": "qa"})
@@ -526,14 +530,14 @@ func TestObjectDeleteCancellationOutcome(t *testing.T) {
 }
 
 func TestObjectDeleteKeepsExistingMCP204Outcomes(t *testing.T) {
-	ctx, session, db := objectDeleteSession(t)
+	ctx, session, store := objectDeleteSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		w.WriteHeader(204)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {

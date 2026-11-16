@@ -2,9 +2,8 @@ package localtools
 
 import (
 	"context"
-	"database/sql"
 
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -20,18 +19,18 @@ type (
 )
 
 type projectOutput struct {
-	Project localdb.Project `json:"project"`
+	Project config.Project `json:"project"`
 }
 
-func RegisterProjects(server *mcp.Server, db *sql.DB) {
+func RegisterProjects(server *mcp.Server, store *config.Store) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:         "projects_list",
 		Description:  "List projects and their registered hosts in ID order, including empty projects",
 		InputSchema:  mustLoadSchema("projects_list.input.json"),
 		OutputSchema: mustLoadSchema("projects_list.output.json"),
 		Annotations:  &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, localdb.ProjectListing, error) {
-		result, err := localdb.ListProjects(ctx, db)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, config.ProjectListing, error) {
+		result, err := store.ListProjects(ctx)
 		return nil, result, err
 	})
 	mcp.AddTool(server, &mcp.Tool{
@@ -41,7 +40,7 @@ func RegisterProjects(server *mcp.Server, db *sql.DB) {
 		OutputSchema: mustLoadSchema("project_create.output.json"),
 		Annotations:  &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input createProjectInput) (*mcp.CallToolResult, projectOutput, error) {
-		project, err := localdb.CreateProject(ctx, db, input.Name)
+		project, err := store.CreateProject(ctx, input.Name)
 		return nil, projectOutput{Project: project}, err
 	})
 	mcp.AddTool(server, &mcp.Tool{
@@ -51,7 +50,7 @@ func RegisterProjects(server *mcp.Server, db *sql.DB) {
 		OutputSchema: mustLoadSchema("project_rename.output.json"),
 		Annotations:  &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input renameProjectInput) (*mcp.CallToolResult, projectOutput, error) {
-		project, err := localdb.RenameProject(ctx, db, input.ProjectID, input.NewName)
+		project, err := store.RenameProject(ctx, input.ProjectID, input.NewName)
 		return nil, projectOutput{Project: project}, err
 	})
 }

@@ -121,7 +121,7 @@ func TestFilesTreeOutputSchemas(t *testing.T) {
 func TestFilesTreesPassJSONWithoutSubjectValidation(t *testing.T) {
 	for _, area := range []string{"scenarios", "responses"} {
 		t.Run(area, func(t *testing.T) {
-			ctx, session, db := filesSession(t)
+			ctx, session, store := filesSession(t)
 			body := `{"entries":[{"name":"a","type":"directory","children":[{"name":"b","type":"file","children":null}],"isScenario":true}],"future":9007199254740993,"nullable":null}`
 			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/__zeta/api/files/"+area {
@@ -130,7 +130,7 @@ func TestFilesTreesPassJSONWithoutSubjectValidation(t *testing.T) {
 				fmt.Fprint(w, body)
 			}))
 			defer endpoint.Close()
-			if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+			if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 				t.Fatal(err)
 			}
 			result := call(t, ctx, session, treeToolName(area), map[string]any{"host": "qa"})

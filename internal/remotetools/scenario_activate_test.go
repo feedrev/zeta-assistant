@@ -2,7 +2,6 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,23 +9,24 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"zeta-assistant/internal/api"
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const activatedState = `{"activeScenario":"server/сценарий","installedMappings":[{"id":"11111111-1111-4111-8111-111111111111","sourcePath":"server/mappings/файл.json"}],"cleanupRequired":false}`
 
-func scenarioActivateSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func scenarioActivateSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	client := api.NewClient()
 	t.Cleanup(client.Close)
-	return toolSession(t, func(server *mcp.Server, db *sql.DB) { RegisterScenarioActivate(server, db, client) })
+	return toolSession(t, func(server *mcp.Server, store *config.Store) { RegisterScenarioActivate(server, store, client) })
 }
 
 func TestScenarioActivatePublishedSchemas(t *testing.T) {
@@ -125,11 +125,11 @@ func TestScenarioActivateOutputSchema(t *testing.T) {
 }
 
 func TestScenarioActivateLocalErrorsBeforeHTTP(t *testing.T) {
-	ctx, session, db := scenarioActivateSession(t)
+	ctx, session, store := scenarioActivateSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
@@ -160,9 +160,7 @@ func TestScenarioActivateLocalErrorsBeforeHTTP(t *testing.T) {
 			t.Fatalf("host failure changed: %+v", e)
 		}
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	e := scenarioEnvelope(t, call(t, ctx, session, "scenario_activate", map[string]any{"path": "demo", "host": "qa"}))
 	if e.AdapterError == nil || e.AdapterError.Code != "LOCAL_STORAGE_ERROR" || calls.Load() != 0 || e.Host != nil || e.HTTPStatus != nil {
 		t.Fatalf("local storage failure dispatched: %+v", e)
@@ -170,7 +168,7 @@ func TestScenarioActivateLocalErrorsBeforeHTTP(t *testing.T) {
 }
 
 func TestScenarioActivateBothHostsAndPrefixes(t *testing.T) {
-	ctx, session, db := scenarioActivateSession(t)
+	ctx, session, store := scenarioActivateSession(t)
 	var prefix, path string
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -197,11 +195,11 @@ func TestScenarioActivateBothHostsAndPrefixes(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	for alias, p := range map[string]string{"admin": "/__admin/zeta/api", "public": "/__zeta/api"} {
-		if _, err := addFixtureHost(ctx, db, alias, endpoint.URL+p); err != nil {
+		if _, err := addFixtureHost(ctx, store, alias, endpoint.URL+p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"", "public"} {
@@ -225,14 +223,14 @@ func TestScenarioActivateBothHostsAndPrefixes(t *testing.T) {
 			}
 		}
 	}
-	settings, err := localdb.GetSettings(ctx, db)
+	settings, err := store.GetSettings(ctx)
 	if err != nil || settings.CurrentHost == nil || settings.CurrentHost.Alias != "admin" {
 		t.Fatalf("explicit host changed current: %+v %v", settings, err)
 	}
 }
 
 func TestScenarioActivateDocumentedErrorsAndState(t *testing.T) {
-	ctx, session, db := scenarioActivateSession(t)
+	ctx, session, store := scenarioActivateSession(t)
 	var status int
 	var body string
 	var calls atomic.Int64
@@ -246,7 +244,7 @@ func TestScenarioActivateDocumentedErrorsAndState(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	schema := resolveToolSchema(t, mustLoadSchema("scenario_activate.output.json"))
@@ -328,11 +326,15 @@ func TestScenarioActivateDocumentedErrorsAndState(t *testing.T) {
 }
 
 func TestScenarioActivateMCPUnknownResponses(t *testing.T) {
-	ctx, session, db := scenarioActivateSession(t)
+	ctx, session, store := scenarioActivateSession(t)
+	var responseMu sync.Mutex
 	var status int
 	var body, action string
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		responseMu.Lock()
+		status, body, action := status, body, action
+		responseMu.Unlock()
 		calls.Add(1)
 		if r.Method != "POST" || r.URL.Path != "/__zeta/api/scenarios/activate" {
 			t.Errorf("hidden operation: %s %s", r.Method, r.URL)
@@ -357,7 +359,7 @@ func TestScenarioActivateMCPUnknownResponses(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
@@ -373,7 +375,9 @@ func TestScenarioActivateMCPUnknownResponses(t *testing.T) {
 		{0, "", "disconnect", "HTTP_TRANSPORT_ERROR"},
 		{200, "x", "overflow", "RESPONSE_TOO_LARGE"},
 	} {
+		responseMu.Lock()
 		status, body, action = tt.status, tt.body, tt.action
+		responseMu.Unlock()
 		before := calls.Load()
 		result := call(t, ctx, session, "scenario_activate", map[string]any{"path": "demo", "host": "qa"})
 		e := scenarioEnvelope(t, result)

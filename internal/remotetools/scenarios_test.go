@@ -2,7 +2,6 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,19 +13,19 @@ import (
 	"time"
 
 	"zeta-assistant/internal/api"
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const scenarioState = `{"scenarios":["demo"],"activeScenario":null,"installedMappings":[],"cleanupRequired":true}`
 
-func scenarioSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func scenarioSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	client := api.NewClient()
 	t.Cleanup(client.Close)
-	return toolSession(t, func(server *mcp.Server, db *sql.DB) {
-		RegisterScenarios(server, db, client)
+	return toolSession(t, func(server *mcp.Server, store *config.Store) {
+		RegisterScenarios(server, store, client)
 	})
 }
 
@@ -64,7 +63,7 @@ func scenarioEnvelope(t *testing.T, result *mcp.CallToolResult) apiEnvelope {
 }
 
 func TestScenarioSchemaAndLocalErrors(t *testing.T) {
-	ctx, session, db := scenarioSession(t)
+	ctx, session, store := scenarioSession(t)
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +87,7 @@ func TestScenarioSchemaAndLocalErrors(t *testing.T) {
 		fmt.Fprint(w, scenarioState)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
@@ -122,17 +121,15 @@ func TestScenarioSchemaAndLocalErrors(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatalf("local errors caused %d HTTP calls", calls.Load())
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	envelope := scenarioEnvelope(t, call(t, ctx, session, "scenarios_list", map[string]any{"host": "qa"}))
 	if envelope.AdapterError == nil || envelope.AdapterError.Code != "LOCAL_STORAGE_ERROR" || calls.Load() != 0 {
-		t.Fatalf("SQLite failure was lost or caused HTTP: %+v", envelope)
+		t.Fatalf("configuration failure was lost or caused HTTP: %+v", envelope)
 	}
 }
 
-func TestScenarioHostSnapshotAndSQLiteIsFree(t *testing.T) {
-	ctx, session, db := scenarioSession(t)
+func TestScenarioHostSnapshotAndConfigLockIsFree(t *testing.T) {
+	ctx, session, store := scenarioSession(t)
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	var released atomic.Bool
@@ -161,11 +158,11 @@ func TestScenarioHostSnapshotAndSQLiteIsFree(t *testing.T) {
 	}))
 	t.Cleanup(second.Close)
 	for alias, url := range map[string]string{"first": first.URL + "/__admin/zeta/api", "second": second.URL + "/__zeta/api/"} {
-		if _, err := addFixtureHost(ctx, db, alias, url); err != nil {
+		if _, err := addFixtureHost(ctx, store, alias, url); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("first")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("first")}); err != nil {
 		t.Fatal(err)
 	}
 	results := make(chan *mcp.CallToolResult, 1)
@@ -187,8 +184,8 @@ func TestScenarioHostSnapshotAndSQLiteIsFree(t *testing.T) {
 	}
 	updateCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if _, err := localdb.UpdateSettings(updateCtx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("second")}); err != nil {
-		t.Fatalf("SQLite was held across HTTP: %v", err)
+	if _, err := store.UpdateSettings(updateCtx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("second")}); err != nil {
+		t.Fatalf("configuration lock was held across HTTP: %v", err)
 	}
 	released.Store(true)
 	close(release)
@@ -214,7 +211,7 @@ func TestScenarioHostSnapshotAndSQLiteIsFree(t *testing.T) {
 			t.Fatalf("unexpected HTTP envelope: %+v", envelope)
 		}
 	}
-	settings, err := localdb.GetSettings(ctx, db)
+	settings, err := store.GetSettings(ctx)
 	if err != nil || settings.CurrentHost == nil || settings.CurrentHost.Alias != "second" {
 		t.Fatalf("explicit host changed settings: %+v, %v", settings, err)
 	}
@@ -233,13 +230,13 @@ func TestScenarioHTTPErrorEnvelopes(t *testing.T) {
 		{200, "{", "INVALID_HTTP_RESPONSE"},
 	} {
 		t.Run(fmt.Sprint(tt.status)+tt.code, func(t *testing.T) {
-			ctx, session, db := scenarioSession(t)
+			ctx, session, store := scenarioSession(t)
 			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(tt.status)
 				fmt.Fprint(w, tt.body)
 			}))
 			defer endpoint.Close()
-			if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+			if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 				t.Fatal(err)
 			}
 			result := call(t, ctx, session, "scenarios_list", map[string]any{"host": "qa"})
@@ -261,13 +258,13 @@ func TestScenarioHTTPErrorEnvelopes(t *testing.T) {
 }
 
 func TestScenarioMCPBodyLimit(t *testing.T) {
-	ctx, session, db := scenarioSession(t)
+	ctx, session, store := scenarioSession(t)
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", fmt.Sprint(api.MaxBodyBytes+1))
 		fmt.Fprint(w, strings.Repeat("x", 1024))
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	envelope := scenarioEnvelope(t, call(t, ctx, session, "scenarios_list", map[string]any{"host": "qa"}))

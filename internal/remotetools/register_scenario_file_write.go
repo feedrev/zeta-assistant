@@ -2,15 +2,15 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
 
 	"zeta-assistant/internal/api"
+	"zeta-assistant/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func RegisterScenarioFileWrite(server *mcp.Server, db *sql.DB, client *api.Client) {
+func RegisterScenarioFileWrite(server *mcp.Server, store *config.Store, client *api.Client) {
 	inputSchema, resolved := mustResolveInputSchema("scenario_file_write.input.json")
 	tool := &mcp.Tool{
 		Name:         "scenario_file_write",
@@ -21,7 +21,7 @@ func RegisterScenarioFileWrite(server *mcp.Server, db *sql.DB, client *api.Clien
 	}
 
 	handler := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		fields, host, inputError := resolveToolInput(ctx, db, req.Params.Arguments, resolved)
+		fields, host, inputError := resolveToolInput(ctx, store, req.Params.Arguments, resolved)
 		if inputError != nil {
 			return apiResult(apiEnvelope{Outcome: "error", AdapterError: inputError})
 		}

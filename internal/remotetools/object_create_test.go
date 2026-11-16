@@ -2,7 +2,6 @@ package remotetools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,32 +9,33 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"zeta-assistant/internal/api"
-	"zeta-assistant/internal/localdb"
+	"zeta-assistant/internal/config"
 	"zeta-assistant/internal/localtools"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func objectCreateSession(t *testing.T) (context.Context, *mcp.ClientSession, *sql.DB) {
+func objectCreateSession(t *testing.T) (context.Context, *mcp.ClientSession, *config.Store) {
 	t.Helper()
 	client := api.NewClient()
 	t.Cleanup(client.Close)
-	return toolSession(t, func(server *mcp.Server, db *sql.DB) {
+	return toolSession(t, func(server *mcp.Server, store *config.Store) {
 		localtools.RegisterPing(server)
-		localtools.RegisterHosts(server, db)
-		localtools.RegisterSettings(server, db)
-		RegisterScenarios(server, db, client)
-		RegisterScenarioFilesTree(server, db, client)
-		RegisterResponseFilesTree(server, db, client)
-		RegisterFileRead(server, db, client)
-		RegisterResponseFileWrite(server, db, client)
-		RegisterScenarioFileWrite(server, db, client)
-		RegisterObjectCreate(server, db, client)
+		localtools.RegisterHosts(server, store)
+		localtools.RegisterSettings(server, store)
+		RegisterScenarios(server, store, client)
+		RegisterScenarioFilesTree(server, store, client)
+		RegisterResponseFilesTree(server, store, client)
+		RegisterFileRead(server, store, client)
+		RegisterResponseFileWrite(server, store, client)
+		RegisterScenarioFileWrite(server, store, client)
+		RegisterObjectCreate(server, store, client)
 	})
 }
 
@@ -165,11 +165,11 @@ func TestObjectCreateOutputSchema(t *testing.T) {
 }
 
 func TestObjectCreateLocalErrorsBeforeHTTP(t *testing.T) {
-	ctx, session, db := objectCreateSession(t)
+	ctx, session, store := objectCreateSession(t)
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
@@ -201,9 +201,7 @@ func TestObjectCreateLocalErrorsBeforeHTTP(t *testing.T) {
 			t.Fatalf("host failure lost: %+v", envelope)
 		}
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	breakConfig(t)
 	envelope := scenarioEnvelope(t, call(t, ctx, session, "object_create", map[string]any{"area": "responses", "path": "file", "type": "file", "host": "qa"}))
 	if envelope.AdapterError == nil || envelope.AdapterError.Code != "LOCAL_STORAGE_ERROR" || calls.Load() != 0 {
 		t.Fatalf("local failures dispatched HTTP: %+v, calls=%d", envelope, calls.Load())
@@ -211,7 +209,7 @@ func TestObjectCreateLocalErrorsBeforeHTTP(t *testing.T) {
 }
 
 func TestObjectCreateAllCombinationsAndHosts(t *testing.T) {
-	ctx, session, db := objectCreateSession(t)
+	ctx, session, store := objectCreateSession(t)
 	var calls atomic.Int64
 	path := "группа/имя %2F + & #.json"
 	var area, kind, prefix string
@@ -232,11 +230,11 @@ func TestObjectCreateAllCombinationsAndHosts(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	for alias, p := range map[string]string{"admin": "/__admin/zeta/api", "public": "/__zeta/api/"} {
-		if _, err := addFixtureHost(ctx, db, alias, endpoint.URL+p); err != nil {
+		if _, err := addFixtureHost(ctx, store, alias, endpoint.URL+p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := localdb.UpdateSettings(ctx, db, localdb.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
+	if _, err := store.UpdateSettings(ctx, config.SettingsUpdate{CurrentHostSet: true, CurrentHost: new("admin")}); err != nil {
 		t.Fatal(err)
 	}
 	schema := resolveToolSchema(t, mustLoadSchema("object_create.output.json"))
@@ -264,14 +262,14 @@ func TestObjectCreateAllCombinationsAndHosts(t *testing.T) {
 			}
 		}
 	}
-	settings, err := localdb.GetSettings(ctx, db)
+	settings, err := store.GetSettings(ctx)
 	if err != nil || settings.CurrentHost == nil || settings.CurrentHost.Alias != "admin" {
 		t.Fatalf("explicit host changed current: %+v, %v", settings, err)
 	}
 }
 
 func TestObjectCreateOrdinaryAndPartialErrors(t *testing.T) {
-	ctx, session, db := objectCreateSession(t)
+	ctx, session, store := objectCreateSession(t)
 	var status int
 	var body string
 	var calls atomic.Int64
@@ -285,7 +283,7 @@ func TestObjectCreateOrdinaryAndPartialErrors(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	schema := resolveToolSchema(t, mustLoadSchema("object_create.output.json"))
@@ -352,11 +350,15 @@ func TestObjectCreateOrdinaryAndPartialErrors(t *testing.T) {
 }
 
 func TestObjectCreateMCPUncertainResponses(t *testing.T) {
-	ctx, session, db := objectCreateSession(t)
+	ctx, session, store := objectCreateSession(t)
+	var responseMu sync.Mutex
 	var status int
 	var body, action string
 	var calls atomic.Int64
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		responseMu.Lock()
+		status, body, action := status, body, action
+		responseMu.Unlock()
 		calls.Add(1)
 		if r.Method != "POST" {
 			t.Errorf("hidden operation: %s", r.Method)
@@ -381,7 +383,7 @@ func TestObjectCreateMCPUncertainResponses(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer endpoint.Close()
-	if _, err := addFixtureHost(ctx, db, "qa", endpoint.URL+"/__zeta/api"); err != nil {
+	if _, err := addFixtureHost(ctx, store, "qa", endpoint.URL+"/__zeta/api"); err != nil {
 		t.Fatal(err)
 	}
 	for _, area := range []string{"scenarios", "responses"} {
@@ -399,7 +401,9 @@ func TestObjectCreateMCPUncertainResponses(t *testing.T) {
 			{0, "", "disconnect", "HTTP_TRANSPORT_ERROR"},
 			{201, "x", "overflow", "RESPONSE_TOO_LARGE"},
 		} {
+			responseMu.Lock()
 			status, body, action = tt.status, tt.body, tt.action
+			responseMu.Unlock()
 			before := calls.Load()
 			result := call(t, ctx, session, "object_create", map[string]any{"area": area, "path": "file", "type": "file", "host": "qa"})
 			envelope := scenarioEnvelope(t, result)

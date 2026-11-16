@@ -281,44 +281,59 @@ func TestMessageMutationResultDeliveryIsUnknown(t *testing.T) {
 	}
 }
 
-func TestIndexFindMessageSizeLocalError(t *testing.T) {
-	page, err := json.Marshal(map[string]any{
-		"host":    map[string]any{"id": 1, "alias": "qa", "baseUrl": "https://example.test/__zeta/api", "projectId": 1, "projectName": "Test"},
-		"entries": []any{map[string]any{"area": "responses", "path": strings.Repeat("<", 2<<20), "kind": "file", "summary": nil, "updatedAt": "2026-11-04T10:00:00.000Z", "lastSeenAt": nil}},
-		"limit":   20, "offset": 0, "hasMore": false,
+func TestMessageSizeLocalResult(t *testing.T) {
+	data, err := json.Marshal(map[string]any{
+		"host":    map[string]any{"id": 1, "alias": "neutral"},
+		"entries": []any{map[string]any{"text": strings.Repeat("<", 2<<20)}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := int64(9007199254740993)
-	frame := envelopeFrame(t, id, page, false)
-	if len(frame) <= MaxMessageBytes {
-		t.Fatal("fixture must exceed limit with text fallback and escaping")
-	}
-	bounded, err := boundedFrame(frame)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bounded) > MaxMessageBytes {
-		t.Fatal("oversized error")
-	}
-	var response struct {
-		ID     json.RawMessage `json:"id"`
-		Result struct {
-			IsError           bool                          `json:"isError"`
-			StructuredContent json.RawMessage               `json:"structuredContent"`
-			Content           []struct{ Type, Text string } `json:"content"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(bounded, &response); err != nil {
-		t.Fatal(err)
-	}
-	if string(response.ID) != "9007199254740993" || !response.Result.IsError || len(response.Result.StructuredContent) != 0 || len(response.Result.Content) != 1 || response.Result.Content[0].Type != "text" || response.Result.Content[0].Text != "Serialized MCP message exceeds 16 MiB; reduce limit" {
-		t.Fatalf("local size error: %+v", response)
-	}
-	small := envelopeFrame(t, "small", json.RawMessage(`{"host":{"id":1},"entries":[],"limit":20,"offset":0,"hasMore":false}`), false)
-	same, err := boundedFrame(small)
-	if err != nil || !bytes.Equal(same, small) {
-		t.Fatalf("small page changed: %v", err)
+	for _, tt := range []struct {
+		name string
+		id   any
+	}{
+		{"string ID", "local<&\""}, {"exact int64 ID", int64(9007199254740993)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			small := envelopeFrame(t, tt.id, json.RawMessage(`{"host":{"id":1},"entries":[]}`), false)
+			var wire bytes.Buffer
+			writer := messageSizeWriter{output: &wire}
+			n, err := writer.Write(small)
+			if err != nil || n != len(small) || !bytes.Equal(wire.Bytes(), small) {
+				t.Fatalf("allowed local result changed: n=%d err=%v", n, err)
+			}
+			wire.Reset()
+			frame := envelopeFrame(t, tt.id, data, false)
+			if len(frame) <= MaxMessageBytes {
+				t.Fatalf("fixture must exceed 16 MiB: %d", len(frame))
+			}
+			n, err = writer.Write(frame)
+			if err != nil || n != len(frame) {
+				t.Fatalf("replacement write: n=%d err=%v", n, err)
+			}
+			if wire.Len() > 1024 {
+				t.Fatalf("size error was not bounded: %d bytes", wire.Len())
+			}
+			var response struct {
+				ID     json.RawMessage `json:"id"`
+				Result struct {
+					IsError           bool                          `json:"isError"`
+					StructuredContent json.RawMessage               `json:"structuredContent"`
+					Content           []struct{ Type, Text string } `json:"content"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(wire.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			wantID, err := json.Marshal(tt.id)
+			if err != nil || !bytes.Equal(response.ID, wantID) {
+				t.Fatalf("response ID changed: got=%s want=%s err=%v", response.ID, wantID, err)
+			}
+			result := response.Result
+			if !result.IsError || len(result.StructuredContent) != 0 || len(result.Content) != 1 || result.Content[0].Type != "text" || result.Content[0].Text != "Serialized MCP message exceeds 16 MiB; reduce limit" {
+				t.Fatalf("local size error: %+v", result)
+			}
+		})
 	}
 }
