@@ -2,7 +2,7 @@
 
 ## Что такое Zeta Assistant
 
-Zeta Assistant — MCP-плагин для AI-агента ZCode, который помогает работать с моками Zeta/WireMock. Вы ставите задачу в чате, а агент обращается к Zeta через HTTP API.
+Zeta Assistant — MCP-плагин для AI-агента ZCode, который помогает работать с моками [Zeta](https://github.com/feedrev/zeta#readme). Вы ставите задачу в чате, а агент обращается к Zeta через HTTP API.
 
 С плагином можно:
 
@@ -12,6 +12,11 @@ Zeta Assistant — MCP-плагин для AI-агента ZCode, который
 - проверять результат изменений по повторным запросам приложения и журналу.
 
 Zeta/WireMock работает самостоятельно, включая веб-интерфейс. Assistant — необязательное дополнение для работы из ZCode; прямой доступ к файлам или workspace удалённой Zeta ему не нужен.
+
+## Статус проекта
+
+- [x] Первая версия (MVP) доступна в ветке [`master`](https://github.com/feedrev/zeta-assistant/tree/master).
+- [ ] Вторая версия в разработке.
 
 ## Установка Zeta Assistant в ZCode
 
